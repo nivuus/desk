@@ -1,0 +1,15 @@
+# Environment cargo gives every build script (and rustc) of this workspace.
+[env]
+# `audiopus_sys` 0.2.2 (via `opus` 0.3) builds libopus from a vendored
+# CMakeLists.txt that declares `cmake_minimum_required(VERSION 3.1)`. CMake 4
+# removed compatibility with any minimum below 3.5 and refuses to configure
+# it ("Compatibility with CMake < 3.5 has been removed from CMake"). This
+# variable is CMake's own documented escape for that case: it raises the
+# policy floor to 3.5 instead of failing. No newer `audiopus_sys` exists (last
+# release April 2021); the lasting fix is `opus` 0.4, which moved to
+# `opusic-sys` — an audio stack change for the agent, not a build setting.
+#
+# Scope: every crate in the graph that runs cmake. `aws-lc-sys` (via `str0m`)
+# is the only other one, and it declares `3.5..3.31`, which ignores this
+# floor. A new cmake-based dependency must be checked against it.
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"
