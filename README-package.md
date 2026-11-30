@@ -10,7 +10,7 @@ suffirait pour personne.
 |---|---|
 | `resolve` | Lecture seule, et **avant `partition()`** — le disque cible n'existe pas encore. Dérive l'adresse d'écoute, le port, les deux adresses TURN et le proxy de confiance ; valide `node` contre `engines.node` ; **refuse**, avec une raison, ce qui ne peut pas être dérivé. Émet un événement `refuse` et sort en code 0 — jamais une exception non rattrapée (voir `hooks/resolve.py`). ⚠️ Il ne dérive **aucune origine CORS** : `PLATEFORME_ORIGINE_CLIENT` n'est écrite par aucun hook, son absence étant le cas nominal derrière un proxy. Cette ligne l'affirmait ; c'était faux, relevé par la revue finale de branche. |
 | `install` | **Un pré-vol d'abord** : ce qui manque à la source (`client/dist`, `plateforme/node_modules/.bin/tsx`, `proto/ts/`, un runtime Node à déposer) est dit **avant qu'un secret soit tiré**. Pose ensuite la plateforme, le client bâti et `proto/ts/` sous `/opt/nivuus/desk/`, **le runtime Node sous `/opt/nivuus/node/`**, pris sur le `node` de la machine qui joue le hook ou, s'il n'y en a aucun sur le PATH (le cas d'un rejeu par `nivuus update` : la cible n'a que le runtime déjà déposé), repris tel quel depuis `/opt/nivuus/node/` sans se recopier sur lui-même, l'unité systemd `desk-plateforme.service`, `desk.env` (secrets tirés au sort, jamais demandés au wizard), `turnserver.conf`. N'a **aucun** canal `refuse` : une erreur ici sort en code non nul, avec une phrase (voir `hooks/install.py`). |
-| `activate` | **C'est ici que la VM Windows est éprouvée**, par un échange WinRM réel — la seule phase où elle peut exister (voir plus bas). Arme le lien systemd que `install` n'a fait que poser, pose ProjFS dans la VM, crée le compte administrateur initial, enrôle l'agent, **lui attribue la VM** (`hooks/administration.py`), et, **avant tout ce qui exige la VM**, **compile `agent.exe` par compilation croisée et le publie dans l'arbre de `desk`** (`/opt/nivuus/desk/agent/`, avec son manifeste ; `scripts/build-agent-croise.sh`, `hooks/agent_payload.py`). |
+| `activate` | **Ne contacte jamais la VM Windows** (depuis le 30 novembre 2026, voir « Ce que `desk` exige dans l'invité » plus bas). Refuse d'abord `vb_audio`, arme le lien systemd que `install` n'a fait que poser, redémarre le service, crée le compte administrateur initial, enrôle l'agent, **lui attribue la VM** (`hooks/administration.py`), et **compile `agent.exe` par compilation croisée et le publie dans l'arbre de `desk`** (`/opt/nivuus/desk/agent/`, avec son manifeste ; `scripts/build-agent-croise.sh`, `hooks/agent_payload.py`). |
 
 **Dépendance dure** : `desk` ne peut pas s'installer sans `console`
 (`nivuus-package.yaml::requires.packages`) — c'est `console` qui provisionne
@@ -24,10 +24,36 @@ contrôle de `resolve`.** Le moteur refuse un pré-requis manquant
 `hw["vm_windows"]` : une clé qu'aucun producteur du moteur ne pose
 (`common/hardware.py::detect_all()` en rend huit), éprouvée à une phase où la
 VM ne peut pas encore exister. Elle refusait donc toujours, et le moteur
-traduit un refus en arrêt de l'installation **entière**. La porte vit
-désormais dans `activate`, où elle est une mesure ;
+traduit un refus en arrêt de l'installation **entière**. La porte a vécu
+ensuite dans `activate` (un échange WinRM réel), puis en a été retirée le
+30 novembre 2026 : voir la section suivante ;
 `tests/test_desk_contrat_hw.py` fige le contrat de `hw` en lisant les clés du
 **producteur** au lieu de les inventer.
+
+## Ce que `desk` exige dans l'invité : déclaré ici, appliqué par `console`
+
+L'agent a besoin, dans l'invité Windows, de ce que Windows n'active pas par
+défaut : son pont fichiers (`agent/src/pont.rs`) tourne sur ProjFS
+(fonctionnalité facultative `Client-ProjFS`). `activate` l'activait lui-même
+par le chemin WinRM de `console`, et **sortait en 1 quand l'invité ne répondait
+pas** — donc `nivuus update desk` échouait presque toujours, l'invité étant
+hiberné la plupart du temps (`vm-idle-shutdown` de `console`), alors que le
+redémarrage de la plateforme et la publication d'`agent.exe` avaient réussi
+(relevé le 30 novembre 2026).
+
+L'invité, son cycle d'alimentation et son accès WinRM appartiennent à
+`console`, qui livre déjà l'agent dans un invité existant à son réveil
+(`console/guest/agent_sync.py`). `desk` **déclare** donc ce qu'il exige dans
+`guest-requirements.json`, à la racine du package — que le moteur copie avec
+le reste de l'arbre sous `/opt/nivuus-packages/desk/` — et `console` l'applique
+chaque fois que l'invité tourne (`console/guest/guest_requirements.py`,
+`nivuus-guest-requirements.timer`, journal :
+`journalctl -u nivuus-guest-requirements.service`). Un redémarrage de l'invité
+reste nécessaire pour qu'une fonctionnalité fraîchement activée prenne effet ;
+`console` le dit dans son journal et ne le prend jamais (une sortie
+d'hibernation n'en est pas un). Le format est un contrat entre les deux dépôts :
+`tests/fixtures/guest-requirements-contract.json`, identique des deux côtés et
+épinglé par son sha256 (`tests/test_desk_guest_requirements.py`).
 
 🔴 **ET DEPUIS LE 30 AOÛT 2026, LA CHAÎNE ENTIÈRE EST JOUÉE PAR L'API DU
 MOTEUR** — `tests/test_desk_moteur_reel.py`. Le garde ci-dessus est
@@ -55,7 +81,7 @@ adresses TURN, le port) ou **tiré au sort** (le secret de jeton) :
 | `admin_email` | texte | le courriel du premier compte |
 | `admin_password` | secret | son mot de passe |
 | `auth_mode` | choix (`motdepasse` / `pomerium`) | comment les utilisateurs s'authentifient — un **mode**, jamais un armement : une valeur inconnue lève côté service |
-| `vb_audio` | bool, défaut `false` | poser VB-Audio dans la VM (licence **personnelle seulement** — une option que l'opérateur arme, jamais un défaut) |
+| `vb_audio` | bool, défaut `false` | poser VB-Audio dans la VM (licence **personnelle seulement** — une option que l'opérateur arme, jamais un défaut). ⚠️ **Refusée par `resolve` puis par `activate` tant qu'aucune charge utile VB-Audio n'existe** : rien ne la livre dans l'invité aujourd'hui |
 
 ## `agent.exe` ne s'invente plus : il se recompile
 
@@ -87,10 +113,9 @@ retiré, le binaire est renommé en place, et le nouveau manifeste est écrit en
 dernier (fichier temporaire puis renommage). Une compilation identique à ce
 qui est déjà publié ne réécrit rien.
 
-La publication a lieu **avant** les étapes qui parlent à la VM : `console`
-construit cette VM à partir d'une charge utile qui a besoin de cet agent, et
-le moteur n'ordonne pas les activations de deux packages entre elles. Elle
-aboutit donc même quand la suite de l'activation s'arrête sur une VM absente.
+La publication ne dépend pas de la VM : `console` construit cette VM à partir
+d'une charge utile qui a besoin de cet agent, et le moteur n'ordonne pas les
+activations de deux packages entre elles.
 ⚠️ Au tout premier démarrage, `console` peut atteindre son étape `payload`
 avant que cette publication existe : il s'arrête alors en le disant et
 reprend au démarrage suivant. Fermer cet écart demande de publier depuis

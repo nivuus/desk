@@ -6,7 +6,7 @@ was brushing the 500-line ceiling after adding the drop of `proto/ts/`
 (real finding: the service does not start without it, see
 `hooks/install.py`).
 
-Like `hooks/vm.py`, `hooks/administration.py` and `hooks/env_file.py`,
+Like `hooks/commun.py`, `hooks/administration.py` and `hooks/env_file.py`,
 this module IS NOT a hook runnable on its own (no `--phase`/stdin JSON):
 `hooks/install.py` imports it (`from depot_arbre import copier_arbre,
 make_world_readable`) — Python automatically adds the directory of the
