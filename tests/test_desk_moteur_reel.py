@@ -46,11 +46,15 @@ merge of the engine) and a single extra argument. Step ⑦ below measures
 that the host has not moved, and the contract of `run_activate` (no `root`
 in its signature) is exercised in step ⑥ rather than assumed.
 
-⚠️ `NIVUUS_PACKAGES_DIR` is deliberately pointed to an EMPTY directory
-before the `activate` phase: `hooks/vm.py::chemin_winrm_exec` looks there for
-`console/guest/winrm_exec.py`, and a `console` really found would send
-a real WinRM exchange to the Windows VM. The expected refusal is therefore
-DETERMINISTIC, and no packet leaves this machine.
+⚠️ `activate` NEVER CONTACTS THE WINDOWS GUEST (since 30 November 2026: the
+guest-side setup is console's). Two stand-ins make that measurable and keep
+this suite off the network and off any real database: `NIVUUS_PACKAGES_DIR`
+points at a fake console whose `winrm_exec.py` is a TRIPWIRE (it records a
+call, it reaches nothing), and a fake `npm` at the head of PATH refuses the
+account creation - the first step that would write a platform database
+(desk.env names `/var/lib/nivuus-desk/plateforme.sqlite`, a HOST path). The
+expected stop is therefore DETERMINISTIC, and it lies AFTER where the old
+Windows VM gate stood.
 
 --- What this suite DOES NOT COVER (named rather than implied) -----
 
@@ -64,8 +68,8 @@ DETERMINISTIC, and no packet leaves this machine.
   - the target HARDWARE: `detect_all()` describes the machine running
     these tests, never the appliance;
   - the end of `activate` (administrator account, enrolment, assignment of
-    the VM): it is UNREACHABLE without a Windows VM, and step ⑥ measures
-    precisely that we stop at that very gate.
+    the VM): it writes a platform database, so step ⑥ stops it at the fake
+    `npm`, and measures that nothing before it needed the guest.
 
 --- WHAT WAS MEASURED, ON 30 AUGUST 2026 (carried HERE, not in a gitignored
     report: "a proof must never live in a gitignored
@@ -181,8 +185,19 @@ class Collecteur:
 base = pathlib.Path(tempfile.mkdtemp(prefix="desk-moteur-reel-"))
 cible = base / "cible"
 cible.mkdir()
-sans_console = base / "without-console"
-sans_console.mkdir()
+tripwire = base / "fake-console"
+(tripwire / "console" / "guest").mkdir(parents=True)
+winrm_log = base / "winrm.log"
+(tripwire / "console" / "guest" / "winrm_exec.py").write_text(
+    "#!/usr/bin/env python3\nimport sys\n"
+    f"open({str(winrm_log)!r}, 'a').write(repr(sys.argv[1:]) + '\\n')\n"
+    "sys.exit(69)\n", encoding="utf-8")
+fake_bin = base / "fake-bin"
+fake_bin.mkdir()
+(fake_bin / "npm").write_text(
+    "#!/bin/sh\necho 'FAKE npm: the engine chain stops here, before any "
+    "platform database' >&2\nexit 1\n", encoding="utf-8")
+(fake_bin / "npm").chmod(0o755)
 catalogue = base / "packages"
 catalogue.mkdir()
 
@@ -213,9 +228,8 @@ check_vrai("no producer sets vm_windows", "vm_windows" not in hw,
 # --- ② The manifest and the catalogue, through the engine ------------------------
 # `discover()` is the function `plan_packages` calls; we give it a
 # temporary catalogue (a link to this repository, a link to `console`) rather than
-# setting `NIVUUS_PACKAGES_DIR` in the environment — that variable is
-# also the one `hooks/vm.py` reads, and a `console` found would send a
-# real WinRM exchange (see the head docstring).
+# setting `NIVUUS_PACKAGES_DIR` in the environment — step ⑥ points that
+# variable at the winrm_exec.py tripwire instead (see the head docstring).
 
 os.symlink(PAQUET, catalogue / "desk")
 if (INSTALLER / "console" / "nivuus-package.yaml").is_file():
@@ -352,8 +366,9 @@ check("no fact is shadowed by the fresh detection",
 check("the port measured by resolve survives the merge",
       hw_active.get("port"), resolution.facts["port"])
 
-# No `console` here: the VM gate refuses without ever touching the network.
-os.environ["NIVUUS_PACKAGES_DIR"] = str(sans_console)
+# The guest tripwire and the fake npm (see the head docstring).
+os.environ["NIVUUS_PACKAGES_DIR"] = str(tripwire)
+os.environ["PATH"] = f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}"
 
 before = {
     "host unit": os.lstat("/etc/systemd/system/desk-plateforme.service")
@@ -371,24 +386,24 @@ except runner.HookError as exc:
     activate_error = str(exc)
 
 # 🔴 WHAT THE CHAIN ESTABLISHES HERE: `activate` ARMS the unit (a link, under the
-# temporary root), then STOPS AT THE VM GATE — the gate the
-# final review moved from `resolve` to `activate`. A refusal is the
-# RIGHT result on a machine without a Windows VM; what counts is WHICH
-# assertion refuses, not the exit code alone.
+# temporary root), publishes agent.exe, and goes on to the administrator
+# account WITHOUT asking the Windows guest anything. Until 30 November 2026 it
+# stopped at a Windows VM gate (a WinRM exchange); what counts is WHICH step
+# refuses, not the exit code alone.
 lien = (cible / "etc" / "systemd" / "system" / "multi-user.target.wants"
         / "desk-plateforme.service")
 check_vrai("activate ARMED the unit, under the temporary root",
            lien.is_symlink(), str(lien))
 check("the armed link is RELATIVE", os.readlink(lien),
       "../desk-plateforme.service")
-check_vrai("activate refuses at the Windows VM gate",
+check_vrai("activate published agent.exe under the temporary root",
+           (cible / "opt/nivuus/desk/agent/agent.manifest.json").is_file())
+check_vrai("activate went past the guest and stopped at the account creation",
            activate_error is not None
-           and "the Windows VM does not answer" in activate_error,
+           and "account creation refused" in activate_error
+           and "FAKE npm" in activate_error,
            f"error returned: {activate_error!r}")
-check_vrai("the refusal names winrm_exec.py, never a network failure",
-           activate_error is not None
-           and "winrm_exec.py not found" in activate_error,
-           f"error returned: {activate_error!r}")
+check("activate never invoked console's winrm_exec.py", winrm_log.exists(), False)
 
 # --- ⑦ THE HOST HAS NOT MOVED ----------------------------------------------
 # The check that counts: had this suite called `run_activate` the way

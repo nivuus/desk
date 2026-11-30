@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "windows_optional_features": [
+    "Client-ProjFS"
+  ]
+}

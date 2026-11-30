@@ -9,7 +9,7 @@ was at 454 lines out of 500. This repository paid twelve times for retroactive
 compression; the rule is "EXTRACT, NEVER COMPRESS, in a task
 dedicated to it BEFORE the one that adds".
 
-Like `hooks/commun.py`, `hooks/depot_arbre.py` and `hooks/vm.py`, this module
+Like `hooks/commun.py`, `hooks/depot_arbre.py` and `hooks/env_file.py`, this module
 IS NOT a hook runnable on its own (no `--phase`, no stdin JSON):
 `hooks/install.py` imports it, and Python automatically adds the directory
 of the LAUNCHED script (`hooks/`) at the head of `sys.path`, so the import resolves without

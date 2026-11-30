@@ -47,7 +47,7 @@ RELATIVE and points inside the dropped tree, so it resolves
 correctly at the destination. Following them would drop two copies of the same
 script under a name that would pretend to be `npm`.
 
-Like `commun.py`, `depot_arbre.py` and `vm.py`, this module is not a hook
+Like `commun.py`, `depot_arbre.py` and `env_file.py`, this module is not a hook
 runnable on its own: `hooks/install.py` imports it.
 """
 import os

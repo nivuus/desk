@@ -15,15 +15,13 @@ these tests. `npm` and `systemctl` are replaced by fake scripts
 laid down on a `PATH` rebuilt for each call — never the
 `npm`/`systemctl` of the real system.
 
-🔴 TASK 6 — since `hooks/vm.py::poser_projfs`/`poser_vb_audio` were wired
-into `main()`, THIS HOOK RESOLVES `winrm_exec.py` THROUGH
-`NIVUUS_PACKAGES_DIR` ON EVERY CALL, EVEN BEFORE CHECKING
-`plateforme/`. `appeler()` therefore builds, BY DEFAULT, a WORKING fake
-`console/guest/winrm_exec.py` (never the real one, never a network
-call) under a test `NIVUUS_PACKAGES_DIR` — otherwise ALL the
-scenarios below would fail on "console absent" before reaching
-the reason they really want to exercise. `packages_dir=False` simulates
-`console` absent, for the dedicated scenarios that exercise THAT refusal.
+🔴 THE WINDOWS GUEST IS NOT ON THIS HOOK'S PATH (30 November 2026). It used
+to enable ProjFS through console's `winrm_exec.py` and fail when the guest
+did not answer; that setup is now declared in `guest-requirements.json` and
+applied by console. `appeler()` still lays down, BY DEFAULT, a fake
+`console/guest/winrm_exec.py` under a test `NIVUUS_PACKAGES_DIR` - not for
+the hook to use, but as a TRIPWIRE: it records every call in `winrm.log`,
+and the scenarios assert that log never appears.
 
 Run: python3 tests/test_desk_activate.py
 """
@@ -307,12 +305,10 @@ with tempfile.TemporaryDirectory() as tmp:
 # --- Arm 1: the function itself, called directly -------------------
 import importlib.util  # noqa: E402
 
-# 🔴 TASK 6: `activate.py` now does `from vm import ...`, and `vm.py`
-# lives next to it in `hooks/` — exactly like `commun.py`. An import
-# by PATH (`spec_from_file_location`) does NOT go through the mechanism that
-# automatically adds the script's directory to `sys.path` (that is
-# done by the interpreter for a LAUNCHED script, not for a module loaded
-# this way): without this line, `exec_module` raises `ModuleNotFoundError: vm`.
+# `activate.py` imports its sibling modules (`commun`, `env_file`, ...) from
+# `hooks/`. An import by PATH (`spec_from_file_location`) does NOT add the
+# script's directory to `sys.path` (the interpreter does that for a LAUNCHED
+# script only): without this line, `exec_module` raises `ModuleNotFoundError`.
 sys.path.insert(0, str(HOOK.parent))
 
 spec = importlib.util.spec_from_file_location("desk_activate", HOOK)
@@ -357,15 +353,19 @@ with tempfile.TemporaryDirectory() as tmp:
           (root / "npm.log").exists(), False)
 
 
-# === Task 6: the wiring of hooks/vm.py into main() — B exercises
-# poser_projfs (through the absence of the inter-package contract), C exercises
-# poser_vb_audio (through arming it without a payload). Their OWN behaviour
-# (redemarrage_requis, the fake executor, the winrm_exec.py contract) is
-# already exercised in detail by tests/test_desk_vm.py; here, only the WIRING
-# into main() counts. ========================================================
+# === The Windows VM is NOT on activate's path (30 November 2026) ===========
+# `nivuus update desk` used to fail whenever the guest was off or hibernated -
+# most of its life, console's vm-idle-shutdown hibernates it - because this
+# hook enabled ProjFS through console's WinRM path and exited 1 when the guest
+# did not answer, AFTER the platform restart and the agent publication had
+# succeeded. The guest-side setup is now DECLARED by desk
+# (`guest-requirements.json`) and APPLIED by console when the guest runs
+# (console/guest/guest_requirements.py in nivuus/installer). These scenarios
+# pin that activate never reaches the guest: a `winrm_exec.py` tripwire under
+# NIVUUS_PACKAGES_DIR records every call, and the log must stay absent.
 
-def _root_for_task6(tmp):
-    """Installed root + fake npm, shared by the two scenarios below."""
+def _root_without_vm(tmp):
+    """Installed root + fake npm, shared by the scenarios below."""
     root = pathlib.Path(tmp)
     poser_racine_installee(root)
     bin_dir = root / "fake-bin"
@@ -374,84 +374,59 @@ def _root_for_task6(tmp):
     return root, bin_dir
 
 
-def _check_clean_refusal(prefix, r, doit_contenir, root):
-    """A clean refusal: non-zero exit code, the reason named in
-    stderr, no Python traceback, and no npm command launched — the refusal
-    must precede any attempt at account creation or enrolment."""
-    check(f"{prefix}: clean refusal (rc != 0)", r.returncode != 0, True)
-    check(f"{prefix}: the refusal names {doit_contenir!r}",
-          doit_contenir in (r.stderr or ""), True)
+def _check_completed_without_guest(prefix, r, root):
+    check(f"{prefix}: the activation succeeds (rc == 0)", r.returncode, 0)
+    if r.returncode != 0:
+        failures.append(f"{prefix}: hook stderr: {r.stderr!r}")
     check(f"{prefix}: no Python traceback", "Traceback" in (r.stderr or ""), False)
-    check(f"{prefix}: no npm launched", (root / "npm.log").exists(), False)
+    check(f"{prefix}: winrm_exec.py was never invoked",
+          (root / "winrm.log").exists(), False)
+    commandes = [c["argv"] for c in lire_commandes(root / "npm.log")]
+    check(f"{prefix}: account, enrolment and assignment all ran",
+          [any(s in argv for argv in commandes) for s in
+           ("admin:utilisateur", "admin:agent", "admin:attribuer")],
+          [True, True, True])
+    check(f"{prefix}: the progress stream says console applies the guest setup",
+          "applied by console" in (r.stdout or ""), True)
 
 
-# --- B: `console` absent (no winrm_exec.py under NIVUUS_PACKAGES_DIR) —
-# clean refusal of the COMPLETE hook, not only of the isolated hooks/vm.py module --
+# --- B: console's winrm_exec.py is absent ----------------------------------
 with tempfile.TemporaryDirectory() as tmp:
-    root, bin_dir = _root_for_task6(tmp)
+    root, bin_dir = _root_without_vm(tmp)
     r = appeler(root, bin_dir, packages_dir=False)
-    chemin_attendu = str(root / "console-absent-here" / "console" / "guest" / "winrm_exec.py")
-    _check_clean_refusal("console absent", r, chemin_attendu, root)
-    # Arming the service precedes the WinRM resolution in main():
-    # it must still have happened before this refusal.
-    lien = (root / "etc" / "systemd" / "system" / "multi-user.target.wants"
-            / "desk-plateforme.service")
-    check("console absent: arming still happened", os.path.islink(lien), True)
+    _check_completed_without_guest("console's WinRM path absent", r, root)
 
 
-# --- B-bis: THE WINDOWS VM GATE, MOVED FROM `resolve` -----------
-# 🔴 FIX OF THE CRITICAL FINDING OF THE FINAL BRANCH REVIEW (30 August 2026).
-# `hooks/resolve.py` carried `if not hw.get("vm_windows"): refuser(...)`:
-# a key that NO producer of the engine sets, tested at a phase where the
-# VM cannot exist yet. The gate now lives HERE, and it is a
-# MEASUREMENT — a real WinRM exchange. This scenario is its RED: `console` IS
-# installed (the inter-package contract resolves), but the guest does not
-# answer. It differs from scenario B above, where it is `console` that
-# is missing: two different causes, two different messages.
+# --- B-bis: console is installed but the guest does not answer: the tripwire
+# fails like an unreachable guest would, AND records that it was called. -----
 with tempfile.TemporaryDirectory() as tmp:
-    root, bin_dir = _root_for_task6(tmp)
+    root, bin_dir = _root_without_vm(tmp)
     packages_dir = root / "fake-packages-dir"
-    guest = packages_dir / "console" / "guest"
-    guest.mkdir(parents=True)
-    (guest / "winrm_exec.py").write_text(
-        "#!/usr/bin/env python3\n"
-        "import sys\n"
-        # The text SAYS it is fake: see the same precaution in
-        # tests/test_desk_vm.py, where a message imitating a real network
-        # failure had misled a reviewer.
-        "sys.stderr.write('FAKE test winrm_exec.py: simulated failure, "
-        "no VM contacted\\n')\n"
-        "sys.exit(1)\n", encoding="utf-8")
-    (guest / "winrm_exec.py").chmod(0o755)
-
+    poser_faux_winrm_exec(packages_dir, root / "winrm.log", code=69)
     r = appeler(root, bin_dir, packages_dir=packages_dir)
-    _check_clean_refusal("VM unreachable", r, "simulated failure", root)
-    check("VM unreachable: the refusal names the Windows VM, not ProjFS",
-          "the Windows VM does not answer" in (r.stderr or ""), True)
-    check("VM unreachable: the refusal says console provisions it",
-          "console provisions it" in (r.stderr or ""), True)
-    check("VM unreachable: the refusal says it is NOT resolve's role",
-          "never in resolve" in (r.stderr or ""), True)
+    _check_completed_without_guest("guest off or hibernated", r, root)
 
 
-# --- C: VB-Audio ARMED (vb_audio=true), no payload — clean refusal of the
-# complete hook. ⚠️ Since correction round 1, `hooks/resolve.py`
-# already refuses this case EARLIER, before the installation (see
-# tests/test_desk_resolve.py): this scenario stays useful as DEFENCE IN
-# DEPTH — it exercises that `activate.py`, called alone (as a direct
-# replay by the engine would do, without going through resolve again), never claims
-# to have installed VB-Audio when no payload exists. ---------------------
+# --- C: VB-Audio ARMED (vb_audio=true), no payload. `hooks/resolve.py`
+# refuses it before the installation; this is the DEFENCE IN DEPTH for an
+# activate replayed alone. The refusal needs no guest, so it comes FIRST:
+# nothing armed, nothing published, no npm, no WinRM. -----------------------
 with tempfile.TemporaryDirectory() as tmp:
-    root, bin_dir = _root_for_task6(tmp)
-    packages_dir, log_winrm = root / "fake-packages-dir", root / "winrm.log"
-    poser_faux_winrm_exec(packages_dir, log_winrm)  # ProjFS succeeds (empty output)
-    r = appeler(root, bin_dir, answers=dict(REPONSES, vb_audio=True),
-                packages_dir=packages_dir)
-    _check_clean_refusal("vb_audio armed without payload", r, "VB-Audio", root)
-    # ProjFS comes first: vb_audio raises before even reaching the fake
-    # winrm_exec.py, so a single command (ProjFS's) was seen.
-    check("ProjFS set up before the vb_audio refusal (raises before winrm_exec.py)",
-          len(lire_commandes(log_winrm)), 1)
+    root, bin_dir = _root_without_vm(tmp)
+    r = appeler(root, bin_dir, answers=dict(REPONSES, vb_audio=True))
+    check("vb_audio armed: clean refusal (rc != 0)", r.returncode != 0, True)
+    check("vb_audio armed: the refusal names VB-Audio",
+          "VB-Audio" in (r.stderr or ""), True)
+    check("vb_audio armed: no Python traceback", "Traceback" in (r.stderr or ""), False)
+    check("vb_audio armed: no npm launched", (root / "npm.log").exists(), False)
+    check("vb_audio armed: winrm_exec.py never invoked",
+          (root / "winrm.log").exists(), False)
+    check("vb_audio armed: the refusal precedes the arming",
+          os.path.lexists(root / "etc" / "systemd" / "system"
+                          / "multi-user.target.wants" / "desk-plateforme.service"),
+          False)
+    check("vb_audio armed: the refusal precedes the agent publication",
+          (root / "opt" / "nivuus" / "desk" / "agent").exists(), False)
 
 
 # === Scenario 5 (TASK 13): the assignment is REFUSED (VM already assigned

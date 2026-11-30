@@ -7,7 +7,7 @@ Extracted from `hooks/activate.py` by task 7 (2026-08-29), for the SAME
 reason as `hooks/administration.py` (see its own head docstring):
 making room, in a SEPARATE commit and WITHOUT any behaviour change,
 before the task adds the drop of `agent.exe` for
-`console`. Imported like `vm.py` and `administration.py` — Python adds the
+`console`. Imported like `commun.py` and `administration.py` — Python adds the
 directory of the LAUNCHED script to `sys.path`, no manipulation needed.
 """
 import pathlib
