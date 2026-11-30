@@ -1,2 +1,13 @@
+# agent.exe is published by sha256 and must be reproducible bit for bit
+# (scripts/build-agent-croise.sh): the compiler is a build input, so it is
+# pinned to an exact release, never a moving channel. 1.100.1 is the release
+# every reproducibility measurement of 2026-11-30 was made with. Bump it on
+# purpose, in its own commit: a bump changes the published binary.
+#
+# The target and the components CI uses are listed so that rustup installs
+# them with the toolchain, on a build host as on a CI runner.
 [toolchain]
-channel = "stable"
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = ["x86_64-pc-windows-gnu"]
