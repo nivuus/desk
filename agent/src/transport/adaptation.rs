@@ -201,7 +201,6 @@ mod tests {
     use std::net::IpAddr;
 
     use anyhow::anyhow;
-    use str0m::bwe::{Bitrate, BweKind};
     use str0m::media::Mid;
     use str0m::Event;
 
@@ -234,11 +233,7 @@ mod tests {
 
         // 1) Fresh estimate, then statistics: adaptation is active
         //    and nothing is reported.
-        session.handle_event(
-            Event::EgressBitrateEstimate(BweKind::Twcc(Bitrate::bps(4_000_000))),
-            &mut |_| {},
-            &mut |_| {},
-        );
+        session.handle_event(fixtures::twcc_estimate(4_000_000), &mut |_| {}, &mut |_| {});
         assert!(
             session.estimation_fraiche(Instant::now()).is_some(),
             "an estimate that just arrived is fresh"
@@ -312,11 +307,7 @@ mod tests {
 
         // 4) A fresh estimate coming back re-arms the announcement: a
         //    later unavailability is new information.
-        session.handle_event(
-            Event::EgressBitrateEstimate(BweKind::Twcc(Bitrate::bps(4_000_000))),
-            &mut |_| {},
-            &mut |_| {},
-        );
+        session.handle_event(fixtures::twcc_estimate(4_000_000), &mut |_| {}, &mut |_| {});
         session.handle_event(
             Event::MediaEgressStats(stats_video(mid)),
             &mut |_| {},

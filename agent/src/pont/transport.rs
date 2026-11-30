@@ -78,7 +78,7 @@ pub enum DuNavigateur {
 ///
 /// Compared to `transport::initialisation::construire_rtc`, **dropped** are:
 /// `enable_h264`, `enable_opus`, `enable_bwe`, `set_stats_interval` and
-/// `set_desired_bitrate` — there is no track, hence nothing to estimate or
+/// `set_bitrate` — there is no track, hence nothing to estimate or
 /// probe. **Kept** are the non-blocking UDP socket (whose reason is measured:
 /// `set_read_timeout`'s delay overshoots massively under Windows), the setting of the
 /// cryptographic provider, and the host candidate.

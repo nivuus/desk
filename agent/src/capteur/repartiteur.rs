@@ -8,7 +8,7 @@
 //! **The defect this module exists to fix.** Since sub-block D1,
 //! each window is a process carrying its own `PeerConnection`, hence its
 //! own BWE, and each inherits `BITRATE` as is. With eight windows, eight
-//! `set_desired_bitrate` aim at 96 Mb/s cumulated on a single link: nobody
+//! `set_bitrate` aim at 96 Mb/s cumulated on a single link: nobody
 //! arbitrates, and each window encodes as if it were alone.
 //!
 //! ⚠️ **It is NOT link congestion, and the sub-block's original premise
@@ -38,7 +38,7 @@ pub const FACTEUR_FOCUS: u32 = 2;
 /// Share left to a sleeping window.
 ///
 /// **Never zero**: it no longer encodes anything (D5 released its encoder) but
-/// its `PeerConnection` lives, and `set_desired_bitrate(0)` is not a setting
+/// its `PeerConnection` lives, and `set_bitrate(_, 0)` is not a setting
 /// str0m is meant to receive.
 ///
 /// ⚠️ **NOT CALIBRATED**, and the hypothesis motivating it is not verified: we
@@ -94,7 +94,7 @@ pub struct Fenetre {
 /// floors are paid anyway (no zero share), and the sum exceeds the
 /// budget by `(endormies × PART_DORMANTE_BPS − budget) + eveillees` bps, not bounded
 /// by the number of awake windows alone. This behaviour is accepted: a
-/// `set_desired_bitrate(0)` would be worse than an overrun on a link nothing
+/// `set_bitrate(_, 0)` would be worse than an overrun on a link nothing
 /// can satisfy anyway. This case is described in detail in the comment
 /// on the computation of `reste` in the body.
 ///
@@ -136,7 +136,7 @@ pub fn repartir(budget_bps: u32, fenetres: &[Fenetre]) -> Vec<(String, u32)> {
                 part_base
             };
             // No zero share: a derisory budget must not produce a
-            // `set_desired_bitrate(0)`.
+            // `set_bitrate(_, 0)`.
             (f.session.clone(), bps.max(1))
         })
         .collect()

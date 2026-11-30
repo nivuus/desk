@@ -16,10 +16,11 @@
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
+use str0m::bwe::{Bitrate, BweKind};
 use str0m::media::Mid;
 use str0m::net::{DatagramRecv, Protocol, Receive};
 use str0m::stats::MediaEgressStats;
-use str0m::{Candidate, Input, Rtc};
+use str0m::{Candidate, Event, Input, Rtc};
 
 /// Local address used by all test peers (loopback).
 pub(super) fn local_ip() -> IpAddr {
@@ -44,7 +45,7 @@ pub(super) fn local_peer(local_ip: IpAddr, enable_opus: bool) -> (UdpSocket, Soc
     let peer_addr = peer_socket.local_addr().unwrap();
     let mut builder = Rtc::builder().clear_codecs().enable_h264(true);
     if enable_opus {
-        builder = builder.enable_opus(true);
+        builder = builder.enable_opus(true, false);
     }
     let mut peer_rtc = builder.build(Instant::now());
     peer_rtc.add_local_candidate(Candidate::host(peer_addr, "udp").unwrap());
@@ -107,4 +108,15 @@ pub(super) fn poll_peer_socket(
         }
     }
     false
+}
+
+/// A TWCC bandwidth estimate of `bps`, as str0m emits it while it can probe.
+/// Since str0m 0.24 (#1048) `BweKind::Twcc` carries named fields, so the
+/// tests that feed an estimate build it here rather than each spelling the
+/// struct out.
+pub(super) fn twcc_estimate(bps: u64) -> Event {
+    Event::EgressBitrateEstimate(BweKind::Twcc {
+        estimate: Bitrate::bps(bps),
+        can_probe: true,
+    })
 }

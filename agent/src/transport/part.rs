@@ -8,7 +8,7 @@
 //! this one to what the SENSOR arbitrates between several windows.
 //!
 //! **Unlike branch a0ter, this one DOES mutate an internal field of
-//! `Rtc`**: `rtc.bwe().set_desired_bitrate` writes the BWE subsystem's probing
+//! `Rtc`**: `rtc.bwe().set_bitrate` writes the BWE subsystem's probing
 //! target and, if an estimate already exists, reconfigures str0m's
 //! pacer (`configure_pacer`, called internally). It does, however, queue
 //! NO packet: the deferred effect it schedules on the probing
@@ -29,7 +29,7 @@ use super::Session;
 ///
 /// **BENCH variable, not a product one**: it only exists for the differential
 /// A/B of sub-block D6's recorded item no. 4, never played to date.
-/// `PART_SONDAGE=0` neutralises `set_desired_bitrate`; any other value, and
+/// `PART_SONDAGE=0` neutralises `set_bitrate`; any other value, and
 /// the variable's absence, arm it. Same convention as `AUDIO` and
 /// `PLEIN_ECRAN`: what is shipped is disarmed with `=0`.
 ///
@@ -55,7 +55,7 @@ impl Session {
     /// **Two applications, and they do not have the same scope.**
     /// `changer_plafond` bounds what the controller will decide to encode — it is
     /// through it that the share really acts, by moving the ladder down
-    /// one rung, hence the RESOLUTION. `set_desired_bitrate` bounds what the
+    /// one rung, hence the RESOLUTION. `set_bitrate` bounds what the
     /// BWE subsystem **probes**: without it, N windows would each aim at the
     /// whole link by injecting probing traffic, which is excessive in
     /// principle even if none encoded beyond its share.
@@ -94,7 +94,9 @@ impl Session {
             self.pending_decision = Some(self.congestion.changer_plafond(bps));
         }
         if sondage_arme() {
-            self.rtc.bwe().set_desired_bitrate(Bitrate::bps(bps as u64));
+            self.rtc
+                .bwe()
+                .set_bitrate(Bitrate::ZERO, Bitrate::bps(bps as u64));
         }
         // `session`: without this field the trace is NOT attributable. All
         // children inherit the same `agent.log` (stdout shared since D4), and
@@ -116,7 +118,6 @@ impl Session {
 mod tests {
     use std::time::Instant;
 
-    use str0m::bwe::BweKind;
     use str0m::media::Mid;
     use str0m::Event;
 
@@ -178,11 +179,7 @@ mod tests {
             .expect("session");
         session.video_mid = Some(mid);
 
-        session.handle_event(
-            Event::EgressBitrateEstimate(BweKind::Twcc(Bitrate::bps(8_000_000))),
-            &mut |_| {},
-            &mut |_| {},
-        );
+        session.handle_event(fixtures::twcc_estimate(8_000_000), &mut |_| {}, &mut |_| {});
         session.handle_event(
             Event::MediaEgressStats(stats_video(mid)),
             &mut |_| {},
@@ -280,11 +277,7 @@ mod tests {
         // both directions ("never any estimate" regime), which makes
         // the assertion below true by construction rather than by the
         // bound it claims to check.
-        session.handle_event(
-            Event::EgressBitrateEstimate(BweKind::Twcc(Bitrate::bps(8_000_000))),
-            &mut |_| {},
-            &mut |_| {},
-        );
+        session.handle_event(fixtures::twcc_estimate(8_000_000), &mut |_| {}, &mut |_| {});
         session.handle_event(
             Event::MediaEgressStats(stats_video(mid)),
             &mut |_| {},
