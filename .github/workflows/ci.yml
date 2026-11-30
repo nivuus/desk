@@ -102,8 +102,15 @@ jobs:
       # checks the rustup target BEFORE the mingw linker: without the target
       # installed, its "linker missing" case names the target instead and
       # fails (measured on a toolchain without it).
-      - name: Install the Windows rustup target
-        run: rustup target add x86_64-pc-windows-gnu
+      # test_desk_moteur_reel.py plays the real engine's activate, which builds
+      # agent.exe BEFORE its Windows VM gate: without the mingw compiler it
+      # stops on "install it: apt install gcc-mingw-w64-x86-64" instead of
+      # reaching the gate the test asserts on.
+      - name: Install the Windows rustup target and its mingw toolchain
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
 
       - name: Run the hook tests
         env:
