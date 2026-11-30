@@ -57,9 +57,11 @@ fi
 # vigem-client) and the mingw-w64 lib directory (/usr/lib/gcc/x86_64-w64-
 # mingw32/...) - and their lexical ORDER decides the import table. Two builds
 # give the same bytes when the three sort the same way, whatever the paths
-# (production: /opt/... < /root/.cargo < /usr/lib/gcc). Removing it needs
-# another linker (lld orders imports by DLL name), to be accepted by a run on
-# the VM. The toolchain is an input too: rustc, mingw-w64 and cmake versions.
+# (production: /opt/... < /root/.cargo < /usr/lib/gcc). Another linker does
+# not remove it: rust-lld (LLD 23.1.5) orders these GNU-style (dlltool)
+# import libraries by input path too - measured on a one-DLL probe, the
+# library under /tmp then under /var/tmp. The toolchain is an input too:
+# rustc, mingw-w64 and cmake versions.
 # The flags are the script's own: an inherited RUSTFLAGS or CFLAGS would make
 # the binary depend on the caller's shell, so it is refused, not merged.
 for variable in RUSTFLAGS CARGO_ENCODED_RUSTFLAGS \
