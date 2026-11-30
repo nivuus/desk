@@ -38,7 +38,11 @@ jobs:
 
       # x86_64-pc-windows-gnu is the target scripts/build-agent-croise.sh
       # ships agent.exe for, and the build scripts of the C dependencies
-      # (opus) need its mingw compiler even for a check.
+      # (opus) need its mingw compiler even for a check. The CMake 4 policy
+      # floor audiopus_sys's vendored CMakeLists.txt needs lives in
+      # .cargo/config.toml, so local and VM builds get it too. Its
+      # "x86_64-w64-mingw32-g++ not found" line is a warning only: libopus is
+      # C, and this job passes without the C++ cross compiler (PR #45).
       - name: Install the Windows target and its mingw toolchain
         run: |
           rustup component add clippy
@@ -55,6 +59,57 @@ jobs:
       # else in the agent is tested here, on the host, as it is locally.
       - name: Run the agent's host tests
         run: cargo test -p agent --all-targets
+  # The package hooks (hooks/*.py) are what the installer engine runs on the
+  # server, and tests/test_desk_*.py is their only proof - no job ran them
+  # before this one. They call the hooks as the engine does (subprocess,
+  # stdin JSON), so they need what the engine finds on a real target: the
+  # built client/dist and plateforme/node_modules (the install pre-flight
+  # refuses a tree without them), Node 24 (engines.node of plateforme, which
+  # the install hook enforces), and a clone of nivuus/installer main, whose
+  # runner and hardware producer three suites read (DESK_INSTALLER_RACINE).
+  hooks:
+    name: Python hook tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Debian 13, the target the hooks run on, ships Python 3.13.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      # Same commands as the build-command of release.yml.
+      - name: Build client/dist and plateforme/node_modules
+        run: |
+          (cd plateforme && npm ci --no-audit --no-fund)
+          (cd client && npm ci --no-audit --no-fund && npm run build)
+
+      # Outside the workspace: the install hook copies the source tree.
+      - name: Clone the installer engine
+        run: git clone --depth 1 https://github.com/nivuus/installer "$RUNNER_TEMP/installer"
+
+      # test_desk_build_croise.py drives scripts/build-agent-croise.sh, which
+      # checks the rustup target BEFORE the mingw linker: without the target
+      # installed, its "linker missing" case names the target instead and
+      # fails (measured on a toolchain without it).
+      - name: Install the Windows rustup target
+        run: rustup target add x86_64-pc-windows-gnu
+
+      - name: Run the hook tests
+        env:
+          DESK_INSTALLER_RACINE: ${{ runner.temp }}/installer
+        run: |
+          status=0
+          for test in tests/test_*.py; do
+            echo "::group::$test"
+            python3 "$test" || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
   node:
     uses: nivuus/.github/.github/workflows/ci-node.yml@main
   shell:
