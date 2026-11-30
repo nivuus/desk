@@ -67,7 +67,16 @@ pub(super) async fn une_session(
             // queue would grow up to its bound then silently reject:
             // the agent would believe it emits its catalogue, the platform would stay
             // empty, and NOTHING would say so.
-            Some(message) = a_emettre.recv() => {
+            //
+            // 🔴 DRAINED ONLY ONCE THIS SESSION IS ENROLLED. What was queued
+            // during an outage used to leave right behind `enroler`, while
+            // the platform was still verifying the secret: it refuses
+            // anything else from a socket it has not enrolled (`sequence`),
+            // so the message was lost AND that refusal made this loop drop
+            // the socket that had just been enrolled. The queue is bounded
+            // and `Emetteur::emettre` never blocks: waiting here costs
+            // nothing but the order.
+            Some(message) = a_emettre.recv(), if prefixe.is_some() => {
                 let Ok(texte) = serde_json::to_string(&message) else {
                     tracing::error!("cannot serialize an upstream message");
                     continue;
@@ -201,9 +210,15 @@ pub(super) async fn une_session(
                     // itself as a silent reconnection loop, which is the
                     // failure mode this channel exists to avoid. And a
                     // platform redeployed at the right version recovers on its own.
+                    //
+                    // 🔴 THE FRAME ITSELF IS NEVER LOGGED: an `enrole` or a
+                    // `battement-recu` carries the agent's bearer token. Its
+                    // type and its length say enough to diagnose a divergence.
                     Err(error) => {
                         tracing::warn!(
-                            url, %error, texte,
+                            url, %error,
+                            frame_type = ?super::frame::frame_type(&texte),
+                            bytes = texte.len(),
                             "unreadable message from the platform (diverging version?)"
                         );
                         return Fin::Reprenable;
@@ -287,3 +302,7 @@ async fn connecter(
         .with_context(|| format!("connecting to channel {url}"))?;
     Ok(flux)
 }
+
+#[cfg(test)]
+#[path = "tests_enrolment_order.rs"]
+mod tests_enrolment_order;

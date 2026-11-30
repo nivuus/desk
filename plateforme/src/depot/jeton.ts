@@ -90,6 +90,23 @@ async function inserer(
     );
 }
 
+/// Deletes every family whose NEWEST token expired before `before`.
+///
+/// 🔴 BY FAMILY, NEVER BY ROW. A rotated row is what lets `tourner` read a
+/// replay and revoke the family — the thief's live token included. Deleting it
+/// while a member is still live would turn that replay into an `inconnu`, and
+/// the family would survive the theft. Once the newest token has expired,
+/// nothing of the family can be used any more: there is nothing left to protect.
+/// Returns the number of rows deleted.
+export async function purgeDeadFamilies(p: Pilote, before: number): Promise<number> {
+    const r = await p.executer(
+        'DELETE FROM jeton_rafraichissement WHERE famille IN'
+            + ' (SELECT famille FROM jeton_rafraichissement GROUP BY famille HAVING MAX(expire_a) < ?)',
+        [before],
+    );
+    return r.lignes;
+}
+
 /// Opens a NEW family — it is the gesture of signing in. Returns the token IN
 /// CLEAR, the one and only time it exists outside the browser.
 export async function emettre(
@@ -113,6 +130,32 @@ export async function revoquerFamille(
     const r = await p.executer(
         'UPDATE jeton_rafraichissement SET revoque_a = ? WHERE famille = ? AND revoque_a IS NULL',
         [maintenant, famille],
+    );
+    return r.lignes;
+}
+
+/// Signing out: revokes the family of the presented token. Returns the number
+/// of live rows revoked — 0 for an unknown or already dead token, which the
+/// route does not tell apart (signing out is idempotent).
+export async function revoquerParClair(
+    p: Pilote,
+    clair: string,
+    maintenant: number,
+): Promise<number> {
+    const ligne = await lireParEmpreinte(p, empreinteDe(clair));
+    return ligne === undefined ? 0 : revoquerFamille(p, ligne.famille, maintenant);
+}
+
+/// Revokes EVERY live family of a user — what a password replacement must do,
+/// so that a session opened with the old password does not outlive it.
+export async function revokeAllFamiliesOf(
+    p: Pilote,
+    userId: string,
+    maintenant: number,
+): Promise<number> {
+    const r = await p.executer(
+        'UPDATE jeton_rafraichissement SET revoque_a = ? WHERE utilisateur_id = ? AND revoque_a IS NULL',
+        [maintenant, userId],
     );
     return r.lignes;
 }
@@ -155,10 +198,21 @@ export async function tourner(
 
         const idNeuf = randomUUID();
         const clairNeuf = genererClair();
-        await tx.executer(
-            'UPDATE jeton_rafraichissement SET revoque_a = ?, remplace_par = ? WHERE id = ?',
+        // 🔴 THE REVOCATION IS CONDITIONAL, AND ITS ROW COUNT IS THE VERDICT.
+        // The SELECT above takes no lock: on Postgres (READ COMMITTED) two
+        // concurrent refreshes with one token both read it live. The second
+        // UPDATE waits for the first, then re-checks `revoque_a IS NULL`,
+        // changes zero rows, and that loser is treated as the replay it is
+        // — the family falls — instead of forking it into two live tokens.
+        // SQLite serialises on one connection, and runs the same rule.
+        const revoque = await tx.executer(
+            'UPDATE jeton_rafraichissement SET revoque_a = ?, remplace_par = ? WHERE id = ? AND revoque_a IS NULL',
             [maintenant, idNeuf, ligne.id],
         );
+        if (revoque.lignes === 0) {
+            await revoquerFamille(tx, ligne.famille, maintenant);
+            return { ok: false, motif: 'rejeu' } as const;
+        }
         await inserer(tx, idNeuf, ligne.utilisateur_id, ligne.famille, clairNeuf, maintenant); // policy: allow-fr - frozen wire key or SQLite column
         return { ok: true, clair: clairNeuf, userId: ligne.utilisateur_id } as const; // policy: allow-fr - frozen wire key or SQLite column
     });

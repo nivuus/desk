@@ -106,8 +106,10 @@ export async function lireParId(
 
 /// The installations a VM has yet to receive.
 ///
-/// 🔴 IT IS THE QUERY OF THE RE-EMISSION ON ENROLMENT, and the index
-/// `installation_par_vm_et_etat` exists for it. A WebSocket `push` has
+/// ⚠️ IT WAS THE QUERY OF THE RE-EMISSION ON ENROLMENT, and no longer is:
+/// `lireNonTermineesPourVm` below replaced it (audit 2026-11-16, D2), because
+/// re-sending only these rows lost every `en_cours` whose `termine` was lost.
+/// What follows explains why a re-emission exists at all. A WebSocket `push` has
 /// NO delivery guarantee: without this re-emission, an order sent during
 /// an outage would be lost WITHOUT END. It is the same safety net as the
 /// `complet = true` of the catalogue, and the G1 acceptance run saw it work on the
@@ -122,24 +124,49 @@ export async function lireEnAttentePourVm(
     );
 }
 
+/// The installations of a VM that are NOT finished — `en_attente` AND `en_cours`.
+///
+/// 🔴 IT IS WHAT THE ENROLMENT RE-SENDS (audit 2026-11-16, D2). Re-sending only
+/// the `en_attente` rows left an installation `en_cours` FOREVER as soon as its
+/// `termine` was lost — agent restarted, network cut while the installer ran,
+/// write failed: nothing ever asked the agent again, and the agent only reports
+/// the outcome it holds on disk when it receives the order again. Re-sending an
+/// `en_cours` order cannot run an installer twice: the agent handles orders one
+/// at a time, and its `.commence`/`.termine` markers answer a known
+/// installation without executing it (`agent/src/apps/installation/fil.rs`).
+export async function lireNonTermineesPourVm(
+    p: Pilote,
+    vmId: string,
+): Promise<LigneInstallation[]> {
+    return p.interroger<LigneInstallation>(
+        `SELECT ${COLUMNS} FROM installation WHERE vm_id = ? AND etat <> ? ORDER BY demandee_a`,
+        [vmId, 'terminee'],
+    );
+}
+
 /// Records a progress reported by the agent.
 ///
 /// ⚠️ IT MOVES THE STATE TO `en_cours`, AND THAT IS WHAT STOPS THE
 /// RE-EMISSION. Without this move, the platform would replay the order at the next
 /// enrolment while the installer is already running — and the agent would have to
 /// defend itself alone, through its disk marker.
+///
+/// 🔴 `AND vm_id = ?` SCOPES THE WRITE TO THE VM THAT REPORTS: the caller passes
+/// the VM its socket's enrolment proved, so that an agent can only write the
+/// installations of its own VM.
 export async function avancer(
     p: Pilote,
+    vmId: string,
     id: string,
     avancement: { phase: string; octetsFaits: number; octetsTotal: number; ecouleMs: number },
     maintenant: number,
 ): Promise<void> {
     await p.executer(
         'UPDATE installation SET etat = ?, phase = ?, octets_faits = ?, octets_total = ?,'
-            + ' ecoule_ms = ?, maj_a = ? WHERE id = ? AND etat <> ?',
+            + ' ecoule_ms = ?, maj_a = ? WHERE id = ? AND vm_id = ? AND etat <> ?',
         [
             'en_cours', avancement.phase, avancement.octetsFaits, avancement.octetsTotal,
-            avancement.ecouleMs, maintenant, id, 'terminee',
+            avancement.ecouleMs, maintenant, id, vmId, 'terminee',
         ],
     );
 }
@@ -148,9 +175,10 @@ export async function avancer(
 /// stylistic precaution: the platform RE-EMITS, so an agent can report
 /// twice. Without this guard, a late progress would overwrite an outcome already
 /// set and a finished installation would become "in progress" again — that is,
-/// the re-emission would start over.
+/// the re-emission would start over. `AND vm_id = ?`: same scoping as `avancer`.
 export async function terminer(
     p: Pilote,
+    vmId: string,
     id: string,
     issue: {
         issue: string;
@@ -163,10 +191,10 @@ export async function terminer(
 ): Promise<void> {
     await p.executer(
         'UPDATE installation SET etat = ?, issue = ?, motif = ?, code_sortie = ?, journal = ?,'
-            + ' journal_tronque = ?, terminee_a = ?, maj_a = ? WHERE id = ? AND etat <> ?',
+            + ' journal_tronque = ?, terminee_a = ?, maj_a = ? WHERE id = ? AND vm_id = ? AND etat <> ?',
         [
             'terminee', issue.issue, issue.motif, issue.codeSortie, issue.journal,
-            issue.journalTronque ? 1 : 0, maintenant, maintenant, id, 'terminee',
+            issue.journalTronque ? 1 : 0, maintenant, maintenant, id, vmId, 'terminee',
         ],
     );
 }
