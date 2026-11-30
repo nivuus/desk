@@ -179,10 +179,11 @@ pub(crate) fn aiguiller() -> Result<bool> {
     // Probes of work stream D (multi-window capture). Placed last:
     // they create their own windows and interfere with none of the
     // probes above, but they disturb the desktop layout.
+    // Its verdict is the routing verdict itself, hence no `if … return
+    // Ok(true)` like the probes above (clippy::needless_bool).
     #[cfg(windows)]
-    if multifenetre::aiguiller()? {
-        return Ok(true);
-    }
-
-    Ok(false)
+    let route = multifenetre::aiguiller()?;
+    #[cfg(not(windows))]
+    let route = false;
+    Ok(route)
 }

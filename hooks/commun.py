@@ -25,9 +25,11 @@ the same reason `resolve.py` already imports `guest_steps` without
 tinkering in the neighbouring package. A simple `import commun` is enough from
 both hooks.
 """
+import json
 import os
 import re
 import subprocess
+import sys
 
 # 🔴 THE DEFAULT PORT IS 3445, AND IT IS DERIVED, NEVER ASKED.
 #
@@ -312,6 +314,20 @@ def lire_node_bin():
     return os.environ.get("DESK_NODE_BIN") or NODE_BIN_DEFAUT
 
 
+# The address of the controlled Windows machine. Its reasons — a value
+# PINNED by `console` (a static DHCP lease, and `GUEST_IP`'s default in
+# `console/guest/winrm_exec.py`), never a wizard answer — are in the head
+# docstring of `hooks/activate.py`, which enrols the agent at that address.
+# Shared here because `install` needs the SAME address: it is the one peer
+# the TURN relay allows back (`hooks/turn_peers.py`).
+ADRESSE_VM_DEFAUT = "192.168.3.2"
+
+
+def read_vm_address():
+    """`ADRESSE_VM_DEFAUT`, overridable by `GUEST_IP` (console's variable)."""
+    return os.environ.get("GUEST_IP", ADRESSE_VM_DEFAUT)
+
+
 # --- What comes from the `facts` channel: validated, never taken on trust ----
 #
 # 🔴 MINOR #7 OF TASK 4, WHOSE REASON WAS REFUTED BY THIS VERY
@@ -386,3 +402,47 @@ def valider_port_de_facts(brut, origine: str = 'facts["port"]'):
     if not 1 <= value <= 65535:
         return None, f"{origine}={value} is outside the range 1-65535"
     return value, None
+
+
+def read_stdin_context(required_objects=()):
+    """Reads the engine's JSON context from stdin: (context, None) or (None, reason).
+
+    Each key of `required_objects` must be absent, null or an object;
+    absent or null becomes `{}` in the returned context, anything else is
+    a named reason.
+
+    🔴 READ AS BYTES, DECODED AS STRICT UTF-8 — never through the text-mode
+    `sys.stdin`. Text mode decodes with the LOCALE's codec and error handler:
+    under C/C.UTF-8 Python picks `surrogateescape`, so invalid UTF-8 came out
+    as "not valid JSON"; under a UTF-8 locale such as fr_FR.UTF-8 it raised
+    `UnicodeDecodeError` instead. The same bytes got two different verdicts
+    depending on the machine. JSON exchanged between programs is UTF-8 (RFC
+    8259 §8.1), so that is the one codec read here, whatever the locale.
+    The bytes are not handed to `json.loads` directly: it sniffs UTF-16/32
+    and would accept input that is not UTF-8.
+
+    The shapes named here — not UTF-8, not JSON, a root or one of
+    `required_objects` that is not an object — are the malformed inputs
+    every hook knows how to describe; each hook decides how to report the
+    reason (a `refuse` event, or stderr).
+    """
+    raw = sys.stdin.buffer.read()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        return None, f"malformed input: stdin is not valid UTF-8 ({exc})"
+    try:
+        context = json.loads(text)
+    except json.JSONDecodeError as exc:
+        return None, f"unreadable input: stdin is not valid JSON ({exc})"
+    if not isinstance(context, dict):
+        return None, ("malformed input: the JSON root must be an object, "
+                      f"got {type(context).__name__}")
+    for key in required_objects:
+        value = context.get(key)
+        if value is None:
+            context[key] = {}
+        elif not isinstance(value, dict):
+            return None, (f"malformed input: '{key}' must be an object, "
+                          f"got {type(value).__name__}")
+    return context, None
