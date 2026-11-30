@@ -92,6 +92,12 @@ jobs:
       - name: Clone the installer engine
         run: git clone --depth 1 https://github.com/nivuus/installer "$RUNNER_TEMP/installer"
 
+      # The hooks import the installer engine, which needs its own pinned
+      # dependencies (pyyaml among them): install them from the engine's own
+      # requirements file rather than restating a list here.
+      - name: Install the installer engine's Python dependencies
+        run: python3 -m pip install -r "$RUNNER_TEMP/installer/requirements.txt"
+
       # test_desk_build_croise.py drives scripts/build-agent-croise.sh, which
       # checks the rustup target BEFORE the mingw linker: without the target
       # installed, its "linker missing" case names the target instead and
