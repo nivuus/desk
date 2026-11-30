@@ -43,8 +43,8 @@
 // single origin (`deploiement` profile of P5); it bit in development, `vite`
 // serving on 5173 and the service on 8080 — so exactly where it gets tuned.
 //
-// ⚠️ `routes-auth.ts::lireCorps` IS NEITHER RAISED NOR REUSED, AND BOTH
-// HALVES MATTER. It accumulates into a UTF-8 STRING: a BINARY body would be
+// ⚠️ `corps.ts::lireCorpsJson` IS NEITHER RAISED NOR REUSED, AND BOTH
+// HALVES MATTER. It decodes the body as a UTF-8 STRING: a BINARY body would be
 // corrupted there (any invalid byte becomes U+FFFD, and the hash of the
 // reassembled file would no longer be its own), and raising its cap would give
 // an anonymous peer back the megabyte that this cap takes away. Here the declaration
@@ -59,6 +59,7 @@ import {
     compterEnCours,
     create,
     lireParId,
+    octetsDetenus,
     sceller,
     type LigneTeleversement,
 } from '../depot/televersement';
@@ -75,6 +76,8 @@ export interface DependancesTeleversement {
     /// ⚠️ ONLY THIS ROUTER READS IT — same status as `magasin` for `servirIcone`.
     tranches: MagasinTranches;
     maintenant: () => number;
+    /// `PLATEFORME_TELEVERSEMENT_QUOTA_OCTETS`; absent = `QUOTA_TELEVERSEMENT_OCTETS_DEFAUT`.
+    quotaOctets?: number;
 }
 
 /// The slicing step. ⚠️ **NOT CALIBRATED**, and NO relation to
@@ -96,6 +99,13 @@ export const TELEVERSEMENT_MAX_OCTETS = 4 * 1024 * 1024 * 1024;
 /// a valid token, and what protects them is a bound on the DISK.
 /// ⚠️ **NOT CALIBRATED.**
 export const TELEVERSEMENTS_EN_COURS_MAX = 3;
+
+/// How many BYTES of uploads one user may hold on disk, sealed or not, until
+/// the cleanup releases them (audit 2026-11-16: the count above bounds only
+/// UNSEALED uploads, so sealing in a loop filled the host root filesystem).
+/// 🔴 A POLICY, AND ITS DEFAULT IS A CHOICE: four maximal installers. It is
+/// overridden by `PLATEFORME_TELEVERSEMENT_QUOTA_OCTETS`. ⚠️ **NOT CALIBRATED.**
+export const QUOTA_TELEVERSEMENT_OCTETS_DEFAUT = 4 * TELEVERSEMENT_MAX_OCTETS;
 
 /// ⚠️ Same number as the cap in `routes-auth.ts` by COINCIDENCE of
 /// magnitude, never by derivation: the two would be recalibrated separately.
@@ -221,8 +231,8 @@ export async function servirTeleversement(
 
 /// 🔴 THE CAP IS CHECKED DURING THE READ, NOT AFTER: accumulating first
 /// would let a peer fill memory before the refusal. ⚠️ BYTES ARE
-/// COUNTED, NOT CHARACTERS — `routes-auth.ts` measures an ALREADY
-/// DECODED string, which undercounts everything that is not ASCII.
+/// COUNTED, NOT CHARACTERS — a decoded string undercounts everything
+/// that is not ASCII.
 async function lireDeclaration(req: IncomingMessage): Promise<string | 'trop-gros'> {
     const morceaux: Buffer[] = [];
     let total = 0;
@@ -233,10 +243,8 @@ async function lireDeclaration(req: IncomingMessage): Promise<string | 'trop-gro
         // is enough to stop reading — the async iterator destroys the READABLE
         // side as it closes —, whereas `destroy()` kills the SOCKET, and
         // MEASURED: the client then gets `UND_ERR_SOCKET` instead of the 413 that
-        // was just decided. That is the behaviour of `routes-icone.ts`;
-        // `routes-auth.ts`, for its part, calls `destroy()`, and its own test admits
-        // in so many words that "the connection may be cut before the
-        // response". A refusal that cannot be read is not a refusal.
+        // was just decided. That is the behaviour of `routes-icone.ts` and of
+        // `corps.ts`. A refusal that cannot be read is not a refusal.
         if (total > CORPS_DECLARATION_MAX_OCTETS) return 'trop-gros';
         morceaux.push(b);
     }
@@ -285,6 +293,13 @@ async function declarer(req: IncomingMessage, ctx: Contexte, user: string): Prom
     if ((await compterEnCours(ctx.deps.base, user)) >= TELEVERSEMENTS_EN_COURS_MAX) {
         const refus = { refus: 'trop-de-televersements', maximum: TELEVERSEMENTS_EN_COURS_MAX };
         return repondre(ctx, 429, refus);
+    }
+
+    // The BYTE quota: what the declared file would add to what this user holds.
+    const quota = ctx.deps.quotaOctets ?? QUOTA_TELEVERSEMENT_OCTETS_DEFAUT;
+    const occupe = await octetsDetenus(ctx.deps.base, user);
+    if (occupe + size > quota) {
+        return repondre(ctx, 507, { refus: 'quota-octets', maximum: quota, occupe });
     }
 
     const entree = {
