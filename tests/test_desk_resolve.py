@@ -195,40 +195,40 @@ for label, stdin_texte in [
     check(f"{label}: a refusal is emitted", len(r), 1)
     check(f"{label}: the refusal carries a sentence", bool(r and r[0].get("reason")), True)
 
-# --- The GENERIC guard: what NO path anticipated -------------------
-# 🔴 MINOR #4 OF TASK 3, RECOMMENDED BEFORE MERGE BY THE RESULTS
-# DOCUMENT AND CONFIRMED BY THE FINAL BRANCH REVIEW. The three inputs
-# above all fall into the cases that `charger_contexte()` knows how to NAME
-# — they therefore do NOT exercise the `try/except Exception` of `main()`, which is
-# the central invariant of this hook ("a refusal is data, never an
-# exception"). The only witness of its red was a `RecursionError` played by
-# hand by a reviewer, in a session that no longer exists.
+# --- stdin is read as UTF-8, WHATEVER THE LOCALE -------------------------
+# 🔴 FIXED ON 30 NOVEMBER 2026. The hook read the text-mode `sys.stdin`, so
+# the bytes were decoded with the codec and error handler of the LOCALE:
+# under C/C.UTF-8 (`surrogateescape`) invalid UTF-8 became "not valid JSON",
+# under fr_FR.UTF-8 (strict) it raised `UnicodeDecodeError` into the generic
+# guard — and the case below, which asserted "unexpected", passed or failed
+# depending on the machine running the suite. The hook now reads bytes and
+# decodes strict UTF-8 itself (`commun.read_stdin_context`).
 #
-# The TWO inputs below raise INSIDE `json.load` itself, each through
-# an exception that is NOT `json.JSONDecodeError` — hence outside every
-# named `except` of `charger_contexte()`:
-#   - bytes that are not UTF-8: `UnicodeDecodeError`, raised
-#     by the stream decoder BEFORE a single JSON character exists;
-#   - an integer literal of more than 4,300 digits: `ValueError` raised by
-#     CPython's integer conversion (limit `sys.set_int_max_str_digits`),
-#     on a JSON that is nevertheless perfectly WELL FORMED.
-# Neither is a case this hook anticipated, and that is the point:
-# a generic guard only exercised by inputs dictated to it
-# would prove nothing of what it exists to cover.
-#
-# ⚠️ WHAT I TRIED FIRST, AND WHICH NO LONGER BITES: a JSON of excessive
-# depth (the reviewer's `RecursionError`). Measured on 30 August 2026 on
-# this interpreter: `json.load` swallows without a blink a depth of
-# 4 × `sys.getrecursionlimit()`, and the input then falls back into the NAMED case
-# "the root is not an object". The test would have been green without ever
-# reaching the guard — exactly the "a check never seen
-# red" pattern. It is replaced, not patched.
-def appeler_octets(data: bytes):
+# Each case is therefore played under several interpreter environments. The
+# test image has no fr_FR locale: `PYTHONIOENCODING=utf-8:strict` reproduces
+# what a strict UTF-8 locale does to `sys.stdin`, and `latin-1` a locale
+# whose codec accepts every byte. On the old hook, these environments gave
+# DIFFERENT verdicts for the same bytes — that is the red.
+ENV_WITHOUT_OVERRIDES = {k: v for k, v in os.environ.items()
+                  if k not in ("PYTHONIOENCODING", "PYTHONUTF8", "LC_ALL",
+                               "LC_CTYPE", "LANG")}
+ENVIRONMENTS = {
+    "LC_ALL=C": {"LC_ALL": "C"},
+    "LC_ALL=C.UTF-8": {"LC_ALL": "C.UTF-8"},
+    "PYTHONIOENCODING=utf-8:strict": {"LC_ALL": "C.UTF-8",
+                                      "PYTHONIOENCODING": "utf-8:strict"},
+    "PYTHONIOENCODING=latin-1": {"LC_ALL": "C.UTF-8",
+                                 "PYTHONIOENCODING": "latin-1"},
+}
+
+
+def appeler_octets(data: bytes, env_extra=None):
     """Like `appeler_brut`, but sends raw BYTES — needed to
     exercise an input that cannot be decoded as UTF-8, which the
     text mode of `subprocess` cannot express."""
+    env = {**ENV_WITHOUT_OVERRIDES, **(env_extra or {})}
     r = subprocess.run([sys.executable, str(HOOK)], input=data,
-                       capture_output=True)
+                       capture_output=True, env=env)
     evenements = []
     for ligne in r.stdout.decode("utf-8", "replace").splitlines():
         ligne = ligne.strip()
@@ -241,15 +241,64 @@ def appeler_octets(data: bytes):
     return r.returncode, evenements
 
 
-for label, octets in [
-    ("bytes not decodable as UTF-8", b"\xff\xfe\x00{"),
-    ("integer literal of 5,000 digits", b'{"hw":' + b"1" * 5000 + b"}"),
-]:
-    rc, ev = appeler_octets(octets)
+# Bytes that are not UTF-8 are a NAMED malformed input: same refusal, naming
+# UTF-8, under every environment — never the generic guard.
+utf8_reasons = {}
+for env_name, env_extra in ENVIRONMENTS.items():
+    rc, ev = appeler_octets(b"\xff\xfe\x00{", env_extra)
     r = refus(ev)
-    check(f"generic guard ({label}): exit code 0", rc, 0)
-    check(f"generic guard ({label}): a refusal is emitted", len(r), 1)
-    check(f"generic guard ({label}): the refusal names the unexpected",
+    reason = r[0].get("reason", "") if r else ""
+    utf8_reasons[env_name] = reason
+    check(f"not UTF-8 ({env_name}): exit code 0", rc, 0)
+    check(f"not UTF-8 ({env_name}): a refusal is emitted", len(r), 1)
+    check(f"not UTF-8 ({env_name}): the refusal names UTF-8",
+          "UTF-8" in reason, True)
+    check(f"not UTF-8 ({env_name}): not the generic guard",
+          "unexpected" in reason.lower(), False)
+check("not UTF-8: the SAME refusal under every environment",
+      len(set(utf8_reasons.values())), 1)
+
+# Valid non-ASCII UTF-8 must be read as written under every environment —
+# a guard that only reads ASCII correctly is not reading UTF-8. The unknown
+# auth_mode refusal quotes the value back, which makes the decoding visible.
+NON_ASCII_MODE = "認証-モード-é"
+non_ascii_bytes = json.dumps(
+    {"hw": {}, "answers": {**REPONSES, "auth_mode": NON_ASCII_MODE}},
+    ensure_ascii=False).encode("utf-8")
+for env_name, env_extra in ENVIRONMENTS.items():
+    rc, ev = appeler_octets(non_ascii_bytes, env_extra)
+    r = refus(ev)
+    check(f"non-ASCII UTF-8 ({env_name}): the value is read as written",
+          bool(r and NON_ASCII_MODE in r[0].get("reason", "")), True)
+
+# --- The GENERIC guard: what NO path anticipated -------------------
+# 🔴 MINOR #4 OF TASK 3, RECOMMENDED BEFORE MERGE BY THE RESULTS
+# DOCUMENT AND CONFIRMED BY THE FINAL BRANCH REVIEW. The inputs above all
+# fall into the cases that `charger_contexte()` knows how to NAME — they
+# therefore do NOT exercise the `try/except Exception` of `main()`, which is
+# the central invariant of this hook ("a refusal is data, never an
+# exception").
+#
+# The input below is WELL FORMED UTF-8 and WELL FORMED JSON, yet it raises
+# inside the JSON parser through an exception that is NOT
+# `json.JSONDecodeError`: an integer literal of more than 4,300 digits makes
+# CPython's integer conversion raise `ValueError` (limit
+# `sys.set_int_max_str_digits`). It is not a case this hook anticipated,
+# and that is the point: a generic guard only exercised by inputs dictated
+# to it would prove nothing of what it exists to cover.
+#
+# ⚠️ Bytes that are not UTF-8 USED TO BE the second case here — they only
+# reached the guard under a strict UTF-8 locale (see above). They are now a
+# NAMED input. A JSON of excessive depth does not reach the guard either:
+# measured on 30 August 2026, `json.load` swallows 4 × `sys.getrecursionlimit()`
+# and the input falls back into the NAMED case "the root is not an object".
+for env_name, env_extra in ENVIRONMENTS.items():
+    rc, ev = appeler_octets(b'{"hw":' + b"1" * 5000 + b"}", env_extra)
+    r = refus(ev)
+    label = f"generic guard (integer literal of 5,000 digits, {env_name})"
+    check(f"{label}: exit code 0", rc, 0)
+    check(f"{label}: a refusal is emitted", len(r), 1)
+    check(f"{label}: the refusal names the unexpected",
           bool(r and "unexpected" in r[0].get("reason", "").lower()), True)
 
 # Negative control of THIS check: a malformed input the hook knows how to
