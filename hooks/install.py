@@ -41,6 +41,7 @@ import sys
 from commun import (
     PORT_DEFAUT,
     deriver_adresse_turn,
+    read_stdin_context,
     read_vm_address,
     lire_hote,
     lire_node_bin,
@@ -150,16 +151,13 @@ def main() -> int:
     def sub(rel: str) -> pathlib.Path:
         return root / rel
 
-    contexte = json.load(sys.stdin)
-    answers = contexte.get("answers") or {}
-    facts = contexte.get("facts") or {}
-    # wrongly typed `facts` and `answers` gave an `AttributeError` on the
-    # first `.get()` — a traceback where this hook writes sentences.
-    for nom, value in (("answers", answers), ("facts", facts)):
-        if not isinstance(value, dict):
-            print(f"desk install: {nom} must be an object, got "
-                  f"{type(value).__name__}", file=sys.stderr)
-            return 1
+    # Not UTF-8, not JSON, or a wrongly typed root, `answers` or `facts` (an
+    # `AttributeError` on the first `.get()` once) is a sentence, never a traceback.
+    contexte, raison = read_stdin_context(objets=("answers", "facts"))
+    if raison:
+        print(f"desk install: {raison}", file=sys.stderr)
+        return 1
+    answers, facts = contexte["answers"], contexte["facts"]
 
     auth_mode = answers.get("auth_mode")
     if not auth_mode:
