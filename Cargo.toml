@@ -11,3 +11,14 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 anyhow = "1"
+
+# agent.exe is published by sha256 (hooks/agent_payload.py) and must be
+# bit-for-bit reproducible. On windows-gnu the COFF symbol table carries the
+# import libraries rustc generates for raw-dylib crates, named after a RANDOM
+# temporary directory under the target dir: two builds of the same sources,
+# even in place, never agree. Debug info is already stripped by default in
+# release; this drops the symbol table too. Code and data sections are
+# unchanged, so a crash offset still resolves against a local unstripped
+# build of the same sources. scripts/agent_pe_check.py enforces it.
+[profile.release]
+strip = "symbols"
