@@ -302,24 +302,24 @@ with tempfile.TemporaryDirectory() as tmp14, tempfile.TemporaryDirectory() as vi
 # bytes as strict UTF-8 (`commun.read_stdin_context`). `PYTHONIOENCODING`
 # stands in for the locales the test image does not carry.
 HOOK_INSTALL = RACINE / "hooks" / "install.py"
-for label, octets, attendu in [
+for label, payload, expected in [
     ("not UTF-8", b"\xff\xfe\x00{", "UTF-8"),
     ("not JSON", b"this is not JSON", "not valid JSON"),
 ]:
-    for encodage in ("utf-8:strict", "latin-1"):
+    for encoding in ("utf-8:strict", "latin-1"):
         with tempfile.TemporaryDirectory() as tmp15:
             root15 = pathlib.Path(tmp15)
-            env15 = {**os.environ, "PYTHONIOENCODING": encodage}
+            env15 = {**os.environ, "PYTHONIOENCODING": encoding}
             r15 = subprocess.run(
                 [sys.executable, str(HOOK_INSTALL), "--phase", "install",
                  "--root", str(root15)],
-                input=octets, capture_output=True, env=env15)
-            erreur = r15.stderr.decode("utf-8", "replace")
-            nom = f"installation 15 ({label}, PYTHONIOENCODING={encodage})"
-            check(f"{nom}: NON-ZERO exit code", r15.returncode != 0, True)
-            check(f"{nom}: no Python traceback", "Traceback" in erreur, False)
-            check(f"{nom}: the refusal names {attendu}", attendu in erreur, True)
-            check(f"{nom}: nothing is written", list(root15.iterdir()), [])
+                input=payload, capture_output=True, env=env15)
+            stderr_text = r15.stderr.decode("utf-8", "replace")
+            name = f"installation 15 ({label}, PYTHONIOENCODING={encoding})"
+            check(f"{name}: NON-ZERO exit code", r15.returncode != 0, True)
+            check(f"{name}: no Python traceback", "Traceback" in stderr_text, False)
+            check(f"{name}: the refusal names {expected}", expected in stderr_text, True)
+            check(f"{name}: nothing is written", list(root15.iterdir()), [])
 
 if failures:
     print(f"FAIL ({len(failures)})")

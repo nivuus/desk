@@ -196,7 +196,7 @@ def charger_contexte():
     the operator a round trip: the sentence says PRECISELY what is wrong,
     not only that an exception happened.
     """
-    contexte, raison = read_stdin_context(objets=("hw", "answers"))
+    contexte, raison = read_stdin_context(required_objects=("hw", "answers"))
     if raison:
         return None, None, raison
     return contexte["hw"], contexte["answers"], None

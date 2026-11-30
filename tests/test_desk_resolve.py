@@ -209,10 +209,10 @@ for label, stdin_texte in [
 # what a strict UTF-8 locale does to `sys.stdin`, and `latin-1` a locale
 # whose codec accepts every byte. On the old hook, these environments gave
 # DIFFERENT verdicts for the same bytes — that is the red.
-SANS_SURCHARGE = {k: v for k, v in os.environ.items()
+ENV_WITHOUT_OVERRIDES = {k: v for k, v in os.environ.items()
                   if k not in ("PYTHONIOENCODING", "PYTHONUTF8", "LC_ALL",
                                "LC_CTYPE", "LANG")}
-ENVIRONNEMENTS = {
+ENVIRONMENTS = {
     "LC_ALL=C": {"LC_ALL": "C"},
     "LC_ALL=C.UTF-8": {"LC_ALL": "C.UTF-8"},
     "PYTHONIOENCODING=utf-8:strict": {"LC_ALL": "C.UTF-8",
@@ -226,7 +226,7 @@ def appeler_octets(data: bytes, env_extra=None):
     """Like `appeler_brut`, but sends raw BYTES — needed to
     exercise an input that cannot be decoded as UTF-8, which the
     text mode of `subprocess` cannot express."""
-    env = {**SANS_SURCHARGE, **(env_extra or {})}
+    env = {**ENV_WITHOUT_OVERRIDES, **(env_extra or {})}
     r = subprocess.run([sys.executable, str(HOOK)], input=data,
                        capture_output=True, env=env)
     evenements = []
@@ -243,33 +243,33 @@ def appeler_octets(data: bytes, env_extra=None):
 
 # Bytes that are not UTF-8 are a NAMED malformed input: same refusal, naming
 # UTF-8, under every environment — never the generic guard.
-raisons_utf8 = {}
-for nom_env, env_extra in ENVIRONNEMENTS.items():
+utf8_reasons = {}
+for env_name, env_extra in ENVIRONMENTS.items():
     rc, ev = appeler_octets(b"\xff\xfe\x00{", env_extra)
     r = refus(ev)
-    raison = r[0].get("reason", "") if r else ""
-    raisons_utf8[nom_env] = raison
-    check(f"not UTF-8 ({nom_env}): exit code 0", rc, 0)
-    check(f"not UTF-8 ({nom_env}): a refusal is emitted", len(r), 1)
-    check(f"not UTF-8 ({nom_env}): the refusal names UTF-8",
-          "UTF-8" in raison, True)
-    check(f"not UTF-8 ({nom_env}): not the generic guard",
-          "unexpected" in raison.lower(), False)
+    reason = r[0].get("reason", "") if r else ""
+    utf8_reasons[env_name] = reason
+    check(f"not UTF-8 ({env_name}): exit code 0", rc, 0)
+    check(f"not UTF-8 ({env_name}): a refusal is emitted", len(r), 1)
+    check(f"not UTF-8 ({env_name}): the refusal names UTF-8",
+          "UTF-8" in reason, True)
+    check(f"not UTF-8 ({env_name}): not the generic guard",
+          "unexpected" in reason.lower(), False)
 check("not UTF-8: the SAME refusal under every environment",
-      len(set(raisons_utf8.values())), 1)
+      len(set(utf8_reasons.values())), 1)
 
 # Valid non-ASCII UTF-8 must be read as written under every environment —
 # a guard that only reads ASCII correctly is not reading UTF-8. The unknown
 # auth_mode refusal quotes the value back, which makes the decoding visible.
-MODE_NON_ASCII = "認証-モード-é"
-octets_non_ascii = json.dumps(
-    {"hw": {}, "answers": {**REPONSES, "auth_mode": MODE_NON_ASCII}},
+NON_ASCII_MODE = "認証-モード-é"
+non_ascii_bytes = json.dumps(
+    {"hw": {}, "answers": {**REPONSES, "auth_mode": NON_ASCII_MODE}},
     ensure_ascii=False).encode("utf-8")
-for nom_env, env_extra in ENVIRONNEMENTS.items():
-    rc, ev = appeler_octets(octets_non_ascii, env_extra)
+for env_name, env_extra in ENVIRONMENTS.items():
+    rc, ev = appeler_octets(non_ascii_bytes, env_extra)
     r = refus(ev)
-    check(f"non-ASCII UTF-8 ({nom_env}): the value is read as written",
-          bool(r and MODE_NON_ASCII in r[0].get("reason", "")), True)
+    check(f"non-ASCII UTF-8 ({env_name}): the value is read as written",
+          bool(r and NON_ASCII_MODE in r[0].get("reason", "")), True)
 
 # --- The GENERIC guard: what NO path anticipated -------------------
 # 🔴 MINOR #4 OF TASK 3, RECOMMENDED BEFORE MERGE BY THE RESULTS
@@ -292,10 +292,10 @@ for nom_env, env_extra in ENVIRONNEMENTS.items():
 # NAMED input. A JSON of excessive depth does not reach the guard either:
 # measured on 30 August 2026, `json.load` swallows 4 × `sys.getrecursionlimit()`
 # and the input falls back into the NAMED case "the root is not an object".
-for nom_env, env_extra in ENVIRONNEMENTS.items():
+for env_name, env_extra in ENVIRONMENTS.items():
     rc, ev = appeler_octets(b'{"hw":' + b"1" * 5000 + b"}", env_extra)
     r = refus(ev)
-    label = f"generic guard (integer literal of 5,000 digits, {nom_env})"
+    label = f"generic guard (integer literal of 5,000 digits, {env_name})"
     check(f"{label}: exit code 0", rc, 0)
     check(f"{label}: a refusal is emitted", len(r), 1)
     check(f"{label}: the refusal names the unexpected",

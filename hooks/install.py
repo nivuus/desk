@@ -153,7 +153,7 @@ def main() -> int:
 
     # Not UTF-8, not JSON, or a wrongly typed root, `answers` or `facts` (an
     # `AttributeError` on the first `.get()` once) is a sentence, never a traceback.
-    contexte, raison = read_stdin_context(objets=("answers", "facts"))
+    contexte, raison = read_stdin_context(required_objects=("answers", "facts"))
     if raison:
         print(f"desk install: {raison}", file=sys.stderr)
         return 1

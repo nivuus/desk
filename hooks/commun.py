@@ -404,11 +404,12 @@ def valider_port_de_facts(brut, origine: str = 'facts["port"]'):
     return value, None
 
 
-def read_stdin_context(objets=()):
+def read_stdin_context(required_objects=()):
     """Reads the engine's JSON context from stdin: (context, None) or (None, reason).
 
-    Each key of `objets` must be absent, null or an object; absent or null
-    becomes `{}` in the returned context, anything else is a named reason.
+    Each key of `required_objects` must be absent, null or an object;
+    absent or null becomes `{}` in the returned context, anything else is
+    a named reason.
 
     🔴 READ AS BYTES, DECODED AS STRICT UTF-8 — never through the text-mode
     `sys.stdin`. Text mode decodes with the LOCALE's codec and error handler:
@@ -420,28 +421,28 @@ def read_stdin_context(objets=()):
     The bytes are not handed to `json.loads` directly: it sniffs UTF-16/32
     and would accept input that is not UTF-8.
 
-    The shapes named here — not UTF-8, not JSON, a root or one of `objets`
-    that is not an object — are the malformed inputs every hook knows how to
-    describe; each hook decides how to report the reason (a `refuse` event,
-    or stderr).
+    The shapes named here — not UTF-8, not JSON, a root or one of
+    `required_objects` that is not an object — are the malformed inputs
+    every hook knows how to describe; each hook decides how to report the
+    reason (a `refuse` event, or stderr).
     """
-    brut = sys.stdin.buffer.read()
+    raw = sys.stdin.buffer.read()
     try:
-        texte = brut.decode("utf-8")
+        text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         return None, f"malformed input: stdin is not valid UTF-8 ({exc})"
     try:
-        contexte = json.loads(texte)
+        context = json.loads(text)
     except json.JSONDecodeError as exc:
         return None, f"unreadable input: stdin is not valid JSON ({exc})"
-    if not isinstance(contexte, dict):
+    if not isinstance(context, dict):
         return None, ("malformed input: the JSON root must be an object, "
-                      f"got {type(contexte).__name__}")
-    for cle in objets:
-        valeur = contexte.get(cle)
-        if valeur is None:
-            contexte[cle] = {}
-        elif not isinstance(valeur, dict):
-            return None, (f"malformed input: '{cle}' must be an object, "
-                          f"got {type(valeur).__name__}")
-    return contexte, None
+                      f"got {type(context).__name__}")
+    for key in required_objects:
+        value = context.get(key)
+        if value is None:
+            context[key] = {}
+        elif not isinstance(value, dict):
+            return None, (f"malformed input: '{key}' must be an object, "
+                          f"got {type(value).__name__}")
+    return context, None
