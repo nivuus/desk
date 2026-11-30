@@ -20,6 +20,7 @@ Run: python3 tests/test_desk_install_gardes.py
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -292,6 +293,33 @@ with tempfile.TemporaryDirectory() as tmp14, tempfile.TemporaryDirectory() as vi
           "bin/npm" in (r14.stderr or ""), True)
     check("installation 14: desk.env is NOT created",
           (root14 / "etc" / "nivuus" / "desk.env").exists(), False)
+
+# --- Installation 15: a malformed stdin is a sentence, whatever the locale ---
+# 🔴 30 November 2026: this hook did `json.load(sys.stdin)` with no guard at
+# all — unreadable JSON gave a Python traceback — and the text-mode stdin
+# decoded bytes with the LOCALE's codec, so invalid UTF-8 was a JSON error
+# under one locale and a `UnicodeDecodeError` under another. It now reads
+# bytes as strict UTF-8 (`commun.read_stdin_context`). `PYTHONIOENCODING`
+# stands in for the locales the test image does not carry.
+HOOK_INSTALL = RACINE / "hooks" / "install.py"
+for label, payload, expected in [
+    ("not UTF-8", b"\xff\xfe\x00{", "UTF-8"),
+    ("not JSON", b"this is not JSON", "not valid JSON"),
+]:
+    for encoding in ("utf-8:strict", "latin-1"):
+        with tempfile.TemporaryDirectory() as tmp15:
+            root15 = pathlib.Path(tmp15)
+            env15 = {**os.environ, "PYTHONIOENCODING": encoding}
+            r15 = subprocess.run(
+                [sys.executable, str(HOOK_INSTALL), "--phase", "install",
+                 "--root", str(root15)],
+                input=payload, capture_output=True, env=env15)
+            stderr_text = r15.stderr.decode("utf-8", "replace")
+            name = f"installation 15 ({label}, PYTHONIOENCODING={encoding})"
+            check(f"{name}: NON-ZERO exit code", r15.returncode != 0, True)
+            check(f"{name}: no Python traceback", "Traceback" in stderr_text, False)
+            check(f"{name}: the refusal names {expected}", expected in stderr_text, True)
+            check(f"{name}: nothing is written", list(root15.iterdir()), [])
 
 if failures:
     print(f"FAIL ({len(failures)})")
