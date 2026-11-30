@@ -26,7 +26,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { existsSync } from 'node:fs';
 import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ecrireFichierDurable } from './ecriture-durable';
+import { writeFileDurably } from './ecriture-durable';
 
 /// 🔴 EVERY 50 NAMES EXAMINED, THE ROUND YIELDS TO THE EVENT LOOP
 /// (correction round 2) — `setImmediate` rather than a `Promise.resolve()`
@@ -158,7 +158,7 @@ export function ouvrirMagasin(repertoire: string, journaliser: (chemin: string) 
                     `announced fingerprint ${empreinte} but content hashes to ${reel}: refused`,
                 );
             }
-            ecrireFichierDurable(cible, octets);
+            writeFileDurably(cible, octets);
         },
 
         lire(empreinte: string): Buffer | undefined {

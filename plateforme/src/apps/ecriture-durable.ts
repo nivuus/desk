@@ -34,7 +34,7 @@ export function synchroniser(chemin: string): void {
 ///
 /// The temporary name carries a random suffix: two concurrent writers of the
 /// same target never share a temporary file.
-export function ecrireFichierDurable(cible: string, octets: Uint8Array): void {
+export function writeFileDurably(cible: string, octets: Uint8Array): void {
     const provisoire = `${cible}.${process.pid}.${Math.random().toString(36).slice(2)}.part`;
     try {
         const fd = openSync(provisoire, 'w');

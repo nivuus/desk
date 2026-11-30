@@ -51,7 +51,7 @@ export interface LigneTeleversement {
     contenu_purge_a: number | null;
 }
 
-const COLONNES =
+const COLUMNS =
     'id, utilisateur_id, nom, taille, sha256, taille_tranche, cree_a, scelle_a, contenu_purge_a';
 
 export async function create(
@@ -98,7 +98,7 @@ export async function lireParId(
     id: string,
 ): Promise<LigneTeleversement | undefined> {
     const lignes = await p.interroger<LigneTeleversement>(
-        `SELECT ${COLONNES} FROM televersement WHERE id = ?`,
+        `SELECT ${COLUMNS} FROM televersement WHERE id = ?`,
         [id],
     );
     return lignes[0];
@@ -149,7 +149,7 @@ export async function lirePlusVieuxQue(
     before: number,
 ): Promise<LigneTeleversement[]> {
     return p.interroger<LigneTeleversement>(
-        `SELECT ${COLONNES} FROM televersement WHERE cree_a < ? AND contenu_purge_a IS NULL`,
+        `SELECT ${COLUMNS} FROM televersement WHERE cree_a < ? AND contenu_purge_a IS NULL`,
         [before],
     );
 }
@@ -159,11 +159,11 @@ export async function remove(p: Pilote, id: string): Promise<void> {
 }
 
 /// What `purger` did to an upload.
-/// - `supprime`: no installation ever named it — the row goes, and its chunks.
-/// - `contenu-libere`: every installation that named it is finished — the row
+/// - `deleted`: no installation ever named it — the row goes, and its chunks.
+/// - `content-released`: every installation that named it is finished — the row
 ///   stays for their history, the chunks go (`contenu_purge_a` is set).
-/// - `retenu`: an installation still needs the bytes — nothing changes.
-export type IssuePurge = 'supprime' | 'contenu-libere' | 'retenu';
+/// - `retained`: an installation still needs the bytes — nothing changes.
+export type PurgeOutcome = 'deleted' | 'content-released' | 'retained';
 
 /// Releases what an old upload no longer needs.
 ///
@@ -172,17 +172,17 @@ export type IssuePurge = 'supprime' | 'contenu-libere' | 'retenu';
 /// between lose its bytes. 🔴 THIS REPLACES A FOREIGN-KEY REFUSAL THAT WAS
 /// SWALLOWED AS "EXPECTED": that refusal was the defect — it kept every
 /// ordered installer on disk forever, finished or not.
-export async function purger(p: Pilote, id: string, maintenant: number): Promise<IssuePurge> {
-    const supprime = await p.executer(
+export async function purger(p: Pilote, id: string, maintenant: number): Promise<PurgeOutcome> {
+    const deleted = await p.executer(
         'DELETE FROM televersement WHERE id = ?'
             + ' AND NOT EXISTS (SELECT 1 FROM installation WHERE televersement_id = ?)',
         [id, id],
     );
-    if (supprime.lignes > 0) return 'supprime';
-    const libere = await p.executer(
+    if (deleted.lignes > 0) return 'deleted';
+    const released = await p.executer(
         'UPDATE televersement SET contenu_purge_a = ? WHERE id = ? AND contenu_purge_a IS NULL'
             + ' AND NOT EXISTS (SELECT 1 FROM installation WHERE televersement_id = ? AND etat <> ?)',
         [maintenant, id, id, 'terminee'],
     );
-    return libere.lignes > 0 ? 'contenu-libere' : 'retenu';
+    return released.lignes > 0 ? 'content-released' : 'retained';
 }

@@ -112,12 +112,12 @@ export async function balayerLesOuvertes(p: Pilote, maintenant: number): Promise
     return r.lignes;
 }
 
-/// Deletes the sessions CLOSED before `avant`; an open session is never touched,
+/// Deletes the sessions CLOSED before `before`; an open session is never touched,
 /// however old. Returns the number of rows deleted.
-export async function purgerSessionsFermees(p: Pilote, avant: number): Promise<number> {
+export async function purgeClosedSessions(p: Pilote, before: number): Promise<number> {
     const r = await p.executer(
         'DELETE FROM session WHERE fermee_a IS NOT NULL AND fermee_a < ?',
-        [avant],
+        [before],
     );
     return r.lignes;
 }

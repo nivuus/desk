@@ -31,8 +31,8 @@ export const PERIODE_NETTOYAGE_MS = 6 * 60 * 60_000; // 6 heures.
 import type { Pilote } from '../base/pilote';
 import type { Magasin } from './icones';
 import { AGE_EVICTION_TRANCHES_MS, type MagasinTranches } from './magasin-tranches';
-import { purgerFamillesMortes } from '../depot/jeton';
-import { purgerSessionsFermees } from '../depot/session';
+import { purgeDeadFamilies } from '../depot/jeton';
+import { purgeClosedSessions } from '../depot/session';
 import {
     lirePlusVieuxQue as televersementsPlusVieuxQue,
     purger as purgerTeleversement,
@@ -264,9 +264,9 @@ export async function unTour(deps: {
     await nettoyerTranches(deps.base, deps.tranches, deps.maintenant);
     // The identity rows nothing can use any more (audit 2026-11-16, P-8):
     // without this, every token rotation and every session added a row for good.
-    const avant = deps.maintenant - RETENTION_IDENTITE_MS;
-    await purgerFamillesMortes(deps.base, avant);
-    await purgerSessionsFermees(deps.base, avant);
+    const before = deps.maintenant - RETENTION_IDENTITE_MS;
+    await purgeDeadFamilies(deps.base, before);
+    await purgeClosedSessions(deps.base, before);
 }
 
 /// Starts the background cleanup: an IMMEDIATE and AWAITED round, then a round
