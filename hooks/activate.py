@@ -115,7 +115,7 @@ import sys
 
 from administration import assign_vm_to_user, create_admin_account, enroler_agent_plateforme
 from agent_payload import publish_agent
-from commun import read_vm_address
+from commun import read_stdin_context, read_vm_address
 from env_file import ACTIVATE_KEYS, add_env_variables, read_env_file
 from service_start import bring_up
 from vm import poser_projfs, poser_vb_audio
@@ -179,19 +179,14 @@ def main() -> int:
     args = parser.parse_args()
     root = pathlib.Path(args.root.rstrip("/") or "/")
 
-    # Generic guard on the shape of the input: an unreadable JSON, or a
-    # root that is not an object, must never raise a Python traceback
-    # — task 3's fix (a `main()` that raised on a malformed
-    # input) applies just as well here.
-    try:
-        contexte = json.load(sys.stdin)
-    except json.JSONDecodeError as exc:
-        print(f"desk activate: unreadable input, stdin is not valid JSON ({exc})",
-              file=sys.stderr)
-        return 1
-    if not isinstance(contexte, dict):
-        print("desk activate: malformed input, the JSON root must be an object",
-              file=sys.stderr)
+    # Guard on the shape of the input: bytes that are not UTF-8, an
+    # unreadable JSON, or a root that is not an object must never raise a
+    # Python traceback — task 3's fix (a `main()` that raised on a malformed
+    # input) applies just as well here. Read by the helper shared with
+    # resolve and install, so the verdict does not depend on the locale.
+    contexte, raison = read_stdin_context()
+    if raison:
+        print(f"desk activate: {raison}", file=sys.stderr)
         return 1
     hw = contexte.get("hw")
     hw = hw if isinstance(hw, dict) else {}
