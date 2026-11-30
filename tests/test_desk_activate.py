@@ -287,6 +287,18 @@ with tempfile.TemporaryDirectory() as tmp:
     check("no Python traceback on a malformed input",
           "Traceback" in (r.stderr or ""), False)
 
+    # Bytes that are not UTF-8: the SAME named refusal whatever the stdin
+    # codec the locale would pick (`PYTHONIOENCODING` stands in for it).
+    for encoding in ("utf-8:strict", "latin-1"):
+        r = subprocess.run([sys.executable, str(HOOK), "--phase", "activate",
+                            "--root", str(root)], input=b"\xff\xfe\x00{",
+                           env={**env, "PYTHONIOENCODING": encoding},
+                           capture_output=True)
+        stderr_text = r.stderr.decode("utf-8", "replace")
+        check(f"not UTF-8 ({encoding}): clean refusal (rc != 0)", r.returncode != 0, True)
+        check(f"not UTF-8 ({encoding}): no traceback", "Traceback" in stderr_text, False)
+        check(f"not UTF-8 ({encoding}): names UTF-8", "UTF-8" in stderr_text, True)
+
 
 # === The RED — Step 5: a link to a missing unit must RAISE =========
 # Root WITHOUT the systemd unit (install did not go all the way, or a
