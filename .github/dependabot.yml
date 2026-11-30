@@ -27,3 +27,19 @@ updates:
       prefix: "fix"
       prefix-development: "chore"
       include: "scope"
+  - package-ecosystem: npm
+    directory: "/client"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "fix"
+      prefix-development: "chore"
+      include: "scope"
+  - package-ecosystem: npm
+    directory: "/plateforme"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "fix"
+      prefix-development: "chore"
+      include: "scope"
