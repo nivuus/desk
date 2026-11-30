@@ -68,10 +68,11 @@ import {
 import type { Magasin } from '../apps/icones';
 import type { Pilote } from '../base/pilote';
 import { fusionner } from '../apps/catalogue';
-import { marquerVu } from '../depot/agent';
+import { lireParVm as lireAgent, marquerVu } from '../depot/agent';
 import { appliquer, lireConnues } from '../depot/application';
 import { DUREE_JETON_ACCES_MS, signer } from '../identite/jeton';
 import { adresseSource } from '../http/adresse-source';
+import { watchLiveness } from '../http/liveness';
 import { ligne as ligneDeJournal } from '../obs/journal';
 import {
     BUDGET_ADRESSE,
@@ -158,6 +159,10 @@ export function servirLeCanalAgent(wss: WebSocketServer, options: OptionsCanal):
     const { base, secretJeton, maintenant, registre, frein, proxyDeConfiance, magasin } = options;
     const dureeJetonMs = options.dureeJetonMs ?? DUREE_JETON_ACCES_MS;
 
+    // An agent that died without closing must leave the registry, otherwise its
+    // VM stays "reachable" and every order goes to nobody: see `http/liveness.ts`.
+    watchLiveness(wss, '/agent');
+
     // ⚠️ THE UPGRADE REQUEST IS NOW RECEIVED, and `ws` is what
     // supplies it: `http/serveur.ts` already does `wss.emit('connection', client,
     // requete)`, and a standalone `WebSocketServer` passes it natively. It is
@@ -179,6 +184,9 @@ export function servirLeCanalAgent(wss: WebSocketServer, options: OptionsCanal):
         // as no enrolment has succeeded, this peer is nobody.
         let vmId: string | undefined;
         let prefixe: string | undefined;
+        /// The secret digest this socket enrolled against; a different one at
+        /// a heartbeat means the secret was rotated since.
+        let empreinte: string | undefined;
 
         function refuser(motif: MotifCanal): void {
             // ⚠️ SEND THEN CLOSE, never the reverse: a close that
@@ -212,7 +220,7 @@ export function servirLeCanalAgent(wss: WebSocketServer, options: OptionsCanal):
             }
 
             if (lecture.message.type === 'battement') {
-                if (vmId === undefined || prefixe === undefined) {
+                if (vmId === undefined || prefixe === undefined || empreinte === undefined) {
                     // 🔴 A HEARTBEAT AUTHENTICATES NOBODY. Answering it with
                     // `battement-recu` would issue an AGENT TOKEN to a peer
                     // that presented no secret — that is, the leak that
@@ -222,18 +230,32 @@ export function servirLeCanalAgent(wss: WebSocketServer, options: OptionsCanal):
                     return;
                 }
 
-                const instant = maintenant();
-                // ⚠️ LAUNCHED WITHOUT BEING AWAITED, with its `catch`: the heartbeat
-                // is an OBSERVATION, never a dependency of the channel. A database
-                // momentarily unavailable must not take down the connection
-                // of an agent that is itself perfectly fine. The cost is named: a
-                // lost write only shows in the log.
-                void marquerVu(base, vmId, instant).catch((cause) => {
-                    console.error(`vu_a not advanced for VM ${vmId}: ${String(cause)}`);
-                });
-
-                const { jeton, expireA } = jetonNeuf(prefixe);
-                envoyer(socket, encodeBattementRecu(jeton, expireA));
+                const [vu, sujet, attendue] = [vmId, prefixe, empreinte];
+                // 🔴 A TOKEN IS MINTED ONLY WHILE THE ENROLMENT THIS SOCKET PROVED
+                // STILL STANDS. After `admin:agent --roter` the stored digest
+                // differs: the socket is closed with the enrolment refusal and
+                // gets no token, so the old secret's tokens really end at their
+                // expiry. A failed read issues no token either (logged, socket
+                // kept): the agent's current token runs until the next beat.
+                void lireAgent(base, vu)
+                    .then((ligne) => {
+                        if (ligne?.empreinte_secret !== attendue) {
+                            console.warn(`heartbeat of VM ${vu} refused: its enrolment secret changed`);
+                            refuser('enrolement');
+                            return;
+                        }
+                        const instant = maintenant();
+                        // ⚠️ NOT AWAITED, with its `catch`: `vu_a` is an
+                        // observation, never a dependency of the channel.
+                        void marquerVu(base, vu, instant).catch((cause) => {
+                            console.error(`vu_a not advanced for VM ${vu}: ${String(cause)}`);
+                        });
+                        const { jeton, expireA } = jetonNeuf(sujet);
+                        envoyer(socket, encodeBattementRecu(jeton, expireA));
+                    })
+                    .catch((cause) => {
+                        console.error(`heartbeat of VM ${vu}: enrolment not re-read, no token issued: ${String(cause)}`);
+                    });
                 return;
             }
 
@@ -313,6 +335,13 @@ export function servirLeCanalAgent(wss: WebSocketServer, options: OptionsCanal):
                         refuser(verdict.motif);
                         return;
                     }
+                    // 🔴 THE SOCKET MAY HAVE DIED WHILE ITS SECRET WAS BEING
+                    // VERIFIED (a database read, then `scrypt`). Its `close`
+                    // already ran, with no VM to remove: registering it now
+                    // would put a dead socket in the registry for good, and
+                    // `inscrire` would close the LIVE socket of an agent that
+                    // reconnected in the meantime. A dead socket enrols nobody.
+                    if (socket.readyState !== 1 /* OPEN */) return;
                     // 🔴 SUCCESS CLEARS THE KEY OF THE VM, NEVER THAT OF THE
                     // ADDRESS — same rule as `/auth/connexion`. Clearing it
                     // too would whitewash an attacker who owns a valid
@@ -321,6 +350,7 @@ export function servirLeCanalAgent(wss: WebSocketServer, options: OptionsCanal):
                     frein.succes(cleVm(verdict.vmId));
                     vmId = verdict.vmId;
                     prefixe = verdict.prefixe;
+                    empreinte = verdict.empreinte;
                     // 🔴 IT IS HERE, AND NOWHERE ELSE, THAT THE VM BECOMES
                     // REACHABLE. Registration follows authentication and never
                     // precedes it: a peer that has not proven its secret

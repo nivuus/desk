@@ -446,3 +446,25 @@ def read_stdin_context(required_objects=()):
             return None, (f"malformed input: '{key}' must be an object, "
                           f"got {type(value).__name__}")
     return context, None
+
+
+def vb_audio_refusal(answers: dict):
+    """None when VB-Audio is not requested, else the refusal sentence.
+
+    No VB-Audio payload exists (its licence is personal only, and nothing
+    drops one into the tree console builds), so `vb_audio: true` can never
+    be honoured. `resolve` refuses it before a byte touches the disk;
+    `activate` refuses it again, FIRST and without contacting the guest, so
+    an activation replayed alone never claims to have installed it. Shared
+    here so that both say the same thing.
+    """
+    if not answers.get("vb_audio"):
+        return None
+    return (
+        "vb_audio requested, but this package supplies no VB-Audio "
+        "payload: its licence is personal only, and nothing drops one "
+        "into the tree that console builds. "
+        "Leave the option unticked — the microphone then reports itself "
+        "on the product side (mic: false in the ready message, the browser "
+        "button does not appear)."
+    )

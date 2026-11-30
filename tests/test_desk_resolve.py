@@ -138,10 +138,9 @@ check("unknown mode: refusal", len(refus(ev)), 1)
 
 # --- vb_audio=true: REFUSAL before the installation, never a block AFTER —
 # correction round 1 on task 6. No VB-Audio payload is supplied
-# by this package (personal licence): `poser_vb_audio(armee=True)` raises
-# `NotImplementedError` in `hooks/vm.py`, but AFTER the account and
-# the agent enrolment have already been attempted (see hooks/activate.py) —
-# an activation that would then NEVER pass again. The refusal must come
+# by this package (personal licence): `activate` would refuse it too (see
+# `commun.py::vb_audio_refusal`), but only AFTER `install` has written the
+# disk - an activation that would then NEVER pass. The refusal must come
 # HERE, before a single byte touches the disk.
 rc, ev = appeler(hw={}, answers={**REPONSES, "vb_audio": True})
 r = refus(ev)

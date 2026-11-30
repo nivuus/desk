@@ -2,7 +2,7 @@
 """Restarting the armed unit on the real machine, then proving it answers.
 
 Moved out of `hooks/activate.py` (it was at 475 lines out of 500): the
-start of the unit is its own concern. Imported like `vm.py` and
+start of the unit is its own concern. Imported like `commun.py` and
 `administration.py` — Python adds the directory of the LAUNCHED script to
 `sys.path`, no manipulation needed.
 

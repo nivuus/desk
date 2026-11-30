@@ -6,7 +6,7 @@ noted that restoring the blank lines and the prose that a first
 stylistic squeeze had cost took the test file over 500 lines —
 and this repository forbids compressing code to avoid an extraction
 ("this repository paid for it twelve times"). This module carries the FIXTURES (fake
-npm, fake systemctl, fake winrm_exec.py, installed root, calling the
+npm, fake systemctl, winrm_exec.py tripwire, installed root, calling the
 hook); `test_desk_activate.py` carries the SCENARIOS and the assertions.
 No fixture here has any value on its own: it is only exercised through the
 scenarios that import it.
@@ -89,26 +89,27 @@ def poser_faux_npm(bin_dir: pathlib.Path, log: pathlib.Path) -> None:
     script.chmod(0o755)
 
 
-# --- The fake winrm_exec.py (task 6): records each invocation,
-# never reaches the VM nor the network. Exact contract of the real
-# `console/guest/winrm_exec.py` (read in full, task 6): called
-# `<script> {mode} <command>`, it prints its answer on stdout. Here,
-# no answer: the empty output is enough for ProjFS to declare that no
-# reboot is required, which is already exercised in detail by
-# tests/test_desk_vm.py.
+# --- The winrm_exec.py TRIPWIRE: the activate hook must never reach the
+# Windows guest (the guest-side setup is console's, see
+# `guest-requirements.json`). This fake stands where console's real
+# `console/guest/winrm_exec.py` would be found, records each invocation, and
+# exits with `code` - 69 is the real client's "guest unreachable" exit. A
+# scenario proves the hook left the guest alone by finding no log at all.
 FAUX_WINRM_EXEC = """#!/usr/bin/env python3
 import json, sys
 with open({log!r}, "a", encoding="utf-8") as fh:
     fh.write(json.dumps({{"argv": sys.argv[1:]}}) + "\\n")
-sys.exit(0)
+sys.exit({code})
 """
 
 
-def poser_faux_winrm_exec(packages_dir: pathlib.Path, log: pathlib.Path) -> None:
+def poser_faux_winrm_exec(packages_dir: pathlib.Path, log: pathlib.Path,
+                          code: int = 0) -> None:
     guest_dir = packages_dir / "console" / "guest"
     guest_dir.mkdir(parents=True, exist_ok=True)
     script = guest_dir / "winrm_exec.py"
-    script.write_text(FAUX_WINRM_EXEC.format(log=str(log)), encoding="utf-8")
+    script.write_text(FAUX_WINRM_EXEC.format(log=str(log), code=code),
+                      encoding="utf-8")
     script.chmod(0o755)
 
 
@@ -185,15 +186,11 @@ def appeler(root, bin_dir, hw=None, answers=None, root_arg=None, packages_dir=No
     """Calls the hook like the engine (--phase, --root), PATH rewritten with
     bin_dir at its head, so that the npm/systemctl resolved are the fakes.
 
-    `packages_dir` (task 6): where to point `NIVUUS_PACKAGES_DIR` for the
-    resolution of `winrm_exec.py`. By default (`None`), a WORKING fake
-    `console/guest/winrm_exec.py` is built under `root` itself — otherwise
-    every scenario that has nothing to do with ProjFS/VB-Audio would fail on
-    "console absent" before reaching the reason it really wants to exercise.
-    (The agent publication no longer looks at `console` at all: it lands
-    under `root`, in desk's own tree.)
-    `packages_dir=False` simulates `console` ABSENT (no file is created,
-    for the dedicated scenarios).
+    `packages_dir`: where to point `NIVUUS_PACKAGES_DIR`. By default
+    (`None`), the winrm_exec.py TRIPWIRE above is laid down under `root`, so
+    any call the hook made to console's WinRM path would show in
+    `root/winrm.log`. `packages_dir=False` points at a directory where
+    console is absent altogether.
 
     🔴 TASK 7 — `DESK_BUILD_AGENT_SCRIPT` is ALWAYS set (whatever
     `packages_dir` is) to a FAKE script that builds nothing: without it,

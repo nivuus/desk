@@ -36,7 +36,7 @@ in a scratch directory inside the publication directory (same filesystem),
 the previous manifest is removed, the binary is renamed into place, and the
 new manifest is written last, through a temporary file and a rename.
 
-Like `hooks/vm.py`, `hooks/administration.py` and `hooks/env_file.py`, this
+Like `hooks/commun.py`, `hooks/administration.py` and `hooks/env_file.py`, this
 module is not a hook runnable on its own: `hooks/activate.py` imports it.
 """
 import contextlib
