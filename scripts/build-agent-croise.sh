@@ -73,21 +73,21 @@ done
 # Both spellings of each directory are remapped: cargo hands the tools the
 # path as written (CARGO_HOME, the script's cd), a symlink may resolve it.
 mkdir -p "${CARGO_HOME:-${HOME}/.cargo}"
-CARGO_HOME_ECRIT="$(cd "${CARGO_HOME:-${HOME}/.cargo}" && pwd -L)"
-CARGO_HOME_REEL="$(cd "${CARGO_HOME_ECRIT}" && pwd -P)"
+CARGO_HOME_AS_GIVEN="$(cd "${CARGO_HOME:-${HOME}/.cargo}" && pwd -L)"
+CARGO_HOME_RESOLVED="$(cd "${CARGO_HOME_AS_GIVEN}" && pwd -P)"
 RACINE_REELLE="$(pwd -P)"
 SEP=$'\x1f'
 RUST_REMAP=""
 C_REMAP=""
-for paire in "${CARGO_HOME_ECRIT}=cargo-home" "${CARGO_HOME_REEL}=cargo-home" \
+for pair in "${CARGO_HOME_AS_GIVEN}=cargo-home" "${CARGO_HOME_RESOLVED}=cargo-home" \
              "${RACINE}=desk" "${RACINE_REELLE}=desk"; do
-    case "${paire}" in
+    case "${pair}" in
         *[[:space:]]*)
-            echo "🔴 path contains whitespace, which CFLAGS cannot carry: ${paire%=*}" >&2
+            echo "🔴 path contains whitespace, which CFLAGS cannot carry: ${pair%=*}" >&2
             exit 1 ;;
     esac
-    RUST_REMAP="${RUST_REMAP}${SEP}--remap-path-prefix=${paire}"
-    C_REMAP="${C_REMAP} -ffile-prefix-map=${paire}"
+    RUST_REMAP="${RUST_REMAP}${SEP}--remap-path-prefix=${pair}"
+    C_REMAP="${C_REMAP} -ffile-prefix-map=${pair}"
 done
 export CARGO_ENCODED_RUSTFLAGS="-Clink-arg=-Wl,--no-insert-timestamp${RUST_REMAP}"
 export "CFLAGS_${CIBLE_RUST//-/_}=${C_REMAP# }"
@@ -100,7 +100,7 @@ BINAIRE="target/${CIBLE_RUST}/release/agent.exe"
 [ -f "${BINAIRE}" ] || { echo "🔴 cargo succeeded but ${BINAIRE} is absent" >&2; exit 1; }
 
 python3 "${RACINE}/scripts/agent_pe_check.py" "${BINAIRE}" \
-    --forbid "${CARGO_HOME_ECRIT}" --forbid "${CARGO_HOME_REEL}" \
+    --forbid "${CARGO_HOME_AS_GIVEN}" --forbid "${CARGO_HOME_RESOLVED}" \
     --forbid "${RACINE}" --forbid "${RACINE_REELLE}"
 
 mkdir -p "${DESTINATION}"
