@@ -219,9 +219,8 @@ with tempfile.TemporaryDirectory() as tmp:
 # === Scenario 2bis (FIX, ROUND 1): plateforme/ laid down, desk.env
 # ABSENT — the precise case the review named: partial install, or an
 # operator who deleted the file. The hook must REFUSE rather than
-# recreate desk.env silently — it is this refusal that prevents
-# add_env_variables() from writing a NEW file (write-then-chmod
-# window), since it never reaches it in this case. ========================
+# recreate desk.env silently: add_env_variables() only appends, and a file
+# born here would hold the enrolment keys without the install secrets. ====
 with tempfile.TemporaryDirectory() as tmp:
     root = pathlib.Path(tmp)
     unite_dir = root / "etc" / "systemd" / "system"
@@ -287,6 +286,18 @@ with tempfile.TemporaryDirectory() as tmp:
     check("unreadable stdin: clean refusal (rc != 0)", r.returncode != 0, True)
     check("no Python traceback on a malformed input",
           "Traceback" in (r.stderr or ""), False)
+
+    # Bytes that are not UTF-8: the SAME named refusal whatever the stdin
+    # codec the locale would pick (`PYTHONIOENCODING` stands in for it).
+    for encoding in ("utf-8:strict", "latin-1"):
+        r = subprocess.run([sys.executable, str(HOOK), "--phase", "activate",
+                            "--root", str(root)], input=b"\xff\xfe\x00{",
+                           env={**env, "PYTHONIOENCODING": encoding},
+                           capture_output=True)
+        stderr_text = r.stderr.decode("utf-8", "replace")
+        check(f"not UTF-8 ({encoding}): clean refusal (rc != 0)", r.returncode != 0, True)
+        check(f"not UTF-8 ({encoding}): no traceback", "Traceback" in stderr_text, False)
+        check(f"not UTF-8 ({encoding}): names UTF-8", "UTF-8" in stderr_text, True)
 
 
 # === The RED — Step 5: a link to a missing unit must RAISE =========
@@ -402,7 +413,6 @@ with tempfile.TemporaryDirectory() as tmp:
     packages_dir = root / "fake-packages-dir"
     guest = packages_dir / "console" / "guest"
     guest.mkdir(parents=True)
-    (guest / "fetch_payload.py").write_text("", encoding="utf-8")
     (guest / "winrm_exec.py").write_text(
         "#!/usr/bin/env python3\n"
         "import sys\n"
