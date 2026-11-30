@@ -61,7 +61,9 @@ fi
 # not remove it: rust-lld (LLD 23.1.5) orders these GNU-style (dlltool)
 # import libraries by input path too - measured on a one-DLL probe, the
 # library under /tmp then under /var/tmp. The toolchain is an input too:
-# rustc, mingw-w64 and cmake versions.
+# rustc is pinned by rust-toolchain.toml; mingw-w64 (gcc, the CRT, binutils'
+# ld and dlltool) and cmake come from the host and are printed below, so the
+# build log says what to rebuild a published binary with.
 # The flags are the script's own: an inherited RUSTFLAGS or CFLAGS would make
 # the binary depend on the caller's shell, so it is refused, not merged.
 for variable in RUSTFLAGS CARGO_ENCODED_RUSTFLAGS \
@@ -93,6 +95,10 @@ for pair in "${CARGO_HOME_AS_GIVEN}=cargo-home" "${CARGO_HOME_RESOLVED}=cargo-ho
 done
 export CARGO_ENCODED_RUSTFLAGS="-Clink-arg=-Wl,--no-insert-timestamp${RUST_REMAP}"
 export "CFLAGS_${CIBLE_RUST//-/_}=${C_REMAP# }"
+
+RUSTC_VV="$(rustc -vV)"
+echo "build inputs: rustc $(sed -n 's/^release: //p' <<<"${RUSTC_VV}") commit $(sed -n 's/^commit-hash: //p' <<<"${RUSTC_VV}")"
+echo "build inputs: $(x86_64-w64-mingw32-gcc --version | head -n 1) | $(x86_64-w64-mingw32-ld --version | head -n 1) | $(cmake --version | head -n 1)"
 
 # --locked: build from the dependency versions of the tracked Cargo.lock, the
 # ones CI checked; cargo refuses instead of silently resolving newer ones.
