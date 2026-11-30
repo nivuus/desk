@@ -18,8 +18,12 @@
 >    `Administrateur`, transport Basic, cité plus bas) **ne fonctionne
 >    plus** (401 mesuré le 22 août 2026). Le chemin qui répond aujourd'hui
 >    est `installer/console/guest/winrm_exec.py`, en **NTLM**, mot de passe
->    lu depuis `/root/.config/nivuus/windows-admin.pass` (jamais sur
->    l'argv).
+>    lu depuis le fichier qu'écrit l'étape `secrets` de `console`
+>    (`installer/console/guest_secrets.py`, `ADMIN_PASSWORD_FILE` : par
+>    défaut `/var/lib/nivuus/guest/secrets/windows-admin.pass`), jamais sur
+>    l'argv. ⚠️ `/root/.config/nivuus/windows-admin.pass`, copie faite à la
+>    main que plus aucun code ne lisait, a été **supprimé le 30 novembre
+>    2026**.
 > 3. ~~**Le lot 3 du chantier `package-nivuus` (une campagne de douze items de
 >    mesure visant cette VM) est SUSPENDU** pour cette raison~~ — **LEVÉ LE
 >    5 SEPTEMBRE 2026, PAR UN HARNAIS RE-SITUÉ, PAS PAR UN RÉÉQUIPEMENT DE LA

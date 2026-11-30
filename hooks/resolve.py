@@ -35,6 +35,7 @@ from commun import (
     interface_de_route_par_defaut,
     lire_hote,
     lire_proxy_confiance,
+    read_stdin_context,
 )
 
 RACINE = pathlib.Path(__file__).resolve().parents[1]
@@ -187,35 +188,18 @@ def valider_vb_audio(answers: dict):
 def charger_contexte():
     """Reads and validates `{"hw":…, "answers":…}` on stdin.
 
-    Returns (hw, answers, None) on success, or (None, None, raison) on the two
-    malformed input shapes we know how to NAME: unreadable JSON, or a
-    root / `hw` / `answers` that are not objects. Naming these two cases
+    Returns (hw, answers, None) on success, or (None, None, raison) on the
+    malformed input shapes we know how to NAME: bytes that are not UTF-8,
+    unreadable JSON (both read by `commun.read_stdin_context()`, whatever the
+    locale), or a root / `hw` / `answers` that are not objects. Naming these cases
     rather than letting them fall into the generic guard of `main()` saves
     the operator a round trip: the sentence says PRECISELY what is wrong,
     not only that an exception happened.
     """
-    try:
-        contexte = json.load(sys.stdin)
-    except json.JSONDecodeError as exc:
-        return None, None, f"unreadable input: stdin is not valid JSON ({exc})"
-    if not isinstance(contexte, dict):
-        return None, None, (
-            "malformed input: the JSON root must be an object carrying "
-            f"'hw' and 'answers', got {type(contexte).__name__}"
-        )
-    hw = contexte.get("hw")
-    if hw is None:
-        hw = {}
-    elif not isinstance(hw, dict):
-        return None, None, f"malformed input: 'hw' must be an object, got {type(hw).__name__}"
-    answers = contexte.get("answers")
-    if answers is None:
-        answers = {}
-    elif not isinstance(answers, dict):
-        return None, None, (
-            f"malformed input: 'answers' must be an object, got {type(answers).__name__}"
-        )
-    return hw, answers, None
+    contexte, raison = read_stdin_context(required_objects=("hw", "answers"))
+    if raison:
+        return None, None, raison
+    return contexte["hw"], contexte["answers"], None
 
 
 def resoudre(hw: dict, answers: dict) -> int:
@@ -351,7 +335,8 @@ def main() -> int:
     # is not an object, or `hw` being a string instead of a dict
     # all three gave a Python traceback and an exit code 1,
     # breaking the central invariant of this hook. `charger_contexte()` names the
-    # two cases we can tell apart (unreadable JSON; wrongly typed `hw`/`answers`);
+    # cases we can tell apart (bytes that are not UTF-8; unreadable JSON;
+    # wrongly typed root, `hw` or `answers`);
     # THIS `try` covers everything else — what no path in
     # `resoudre()` anticipated. Both are needed together: the generic
     # guard alone would return an "unexpected error" on a case we know how to
