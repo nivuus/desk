@@ -89,7 +89,7 @@ with tempfile.TemporaryDirectory() as tmp, \
 # so nothing is compiled and nothing is written in the repository.
 with tempfile.TemporaryDirectory() as tmp, \
      tempfile.TemporaryDirectory() as sandbox:
-    for tool in ("grep", "mkdir", "cp", "stat", "dirname"):
+    for tool in ("grep", "mkdir", "cp", "stat", "dirname", "sed", "head"):
         os.symlink(shutil.which(tool), os.path.join(sandbox, tool))
     args_log = pathlib.Path(sandbox) / "cargo.args"
     rustflags_log = pathlib.Path(sandbox) / "cargo.rustflags"
@@ -97,7 +97,12 @@ with tempfile.TemporaryDirectory() as tmp, \
     cargo_home = pathlib.Path(sandbox) / "cargo-home-of-the-builder"
     fakes = {
         "rustup": "#!/bin/sh\necho x86_64-pc-windows-gnu\n",
-        "x86_64-w64-mingw32-gcc": "#!/bin/sh\nexit 0\n",
+        "x86_64-w64-mingw32-gcc": "#!/bin/sh\necho 'mingw-gcc 14-test'\n",
+        "x86_64-w64-mingw32-ld": "#!/bin/sh\necho 'GNU ld 2.44-test'\n",
+        "cmake": "#!/bin/sh\necho 'cmake version 3.31-test'\n",
+        # The real `rustc -vV` order: commit-hash BEFORE release.
+        "rustc": ("#!/bin/sh\nprintf 'rustc 1.100.1\\ncommit-hash: 20ddd017\\n"
+                  "release: 1.100.1\\n'\n"),
         "cargo": (f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{args_log}'\n"
                   f"printf '%s' \"$CARGO_ENCODED_RUSTFLAGS\" > '{rustflags_log}'\n"
                   f"printf '%s' \"$CFLAGS_x86_64_pc_windows_gnu\" > '{cflags_log}'\n"
@@ -119,6 +124,14 @@ with tempfile.TemporaryDirectory() as tmp, \
     check("cargo builds the agent for the Windows target",
           cargo_args[:1] + cargo_args[-2:], ["build", "-p", "agent"])
     check("a failing cargo fails the script", r.returncode != 0, True)
+
+    # The toolchain inputs a rebuild needs are printed before cargo runs:
+    # the host-provided ones (mingw-w64, binutils, cmake) are pinned nowhere.
+    check("the build log names rustc and its commit",
+          "build inputs: rustc 1.100.1 commit 20ddd017" in r.stdout, True)
+    check("the build log names mingw gcc, ld and cmake",
+          "mingw-gcc 14-test | GNU ld 2.44-test | cmake version 3.31-test" in r.stdout,
+          True)
 
     # Reproducibility (scripts/agent_pe_check.py names the causes): the link
     # carries no timestamp, and the builder's CARGO_HOME and checkout are
