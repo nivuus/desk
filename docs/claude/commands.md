@@ -85,7 +85,8 @@ nombre** — il dérive avec la fraîcheur du build. La formule « tous
 ```bash
 cd plateforme && npm start                    # exige PLATEFORME_HOTE et PLATEFORME_SECRET_JETON, sans défaut
 docker compose -f docker-compose.plateforme.yml up -d          # Postgres de test
-docker compose -f docker-compose.yml -f docker-compose.coturn.yml up -d coturn
+systemctl status coturn                       # le relais TURN : le paquet Debian `coturn`, configuré par le hook install
+scripts/prove-native-coturn.sh                # le turnserver.conf de desk éprouvé par le vrai coturn de trixie (Docker)
 scripts/netem.sh <lan|adsl|4g|congestionné|effondrement|off>   # dégradation réseau, TOUJOURS reposer `off`
 ```
 

@@ -84,14 +84,14 @@ def valider_node():
 
 
 def deriver_adresses_turn():
-    """The two addresses of docker-compose.coturn.yml, derived from the interfaces.
+    """coturn's listen and relay addresses, derived from the interfaces.
 
-    🔴 `docker-compose.coturn.yml` requires TURN_LISTENING_IP **and**
-    TURN_RELAY_IP, both mandatory, otherwise coturn binds to ALL
+    🔴 `turnserver.conf` (hooks/installed_files.py) carries `listening-ip`
+    AND `relay-ip`, both mandatory, otherwise coturn binds to ALL
     interfaces (measured on 21 August 2026: 23 distinct addresses, including
     the public address). Both are derived from the same interface — that
-    of the default IPv4 route — because this deployment runs coturn in
-    `network_mode: host` on a machine with a single public interface:
+    of the default IPv4 route — because coturn runs on the host network of
+    a machine with a single public interface:
     the address we listen from and the one we relay from are the
     same physical address. If either cannot be established,
     REFUSE rather than invent a value.

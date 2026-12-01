@@ -16,10 +16,11 @@ from a guest that "worked before".
 | VB-Audio cable (microphone) | **nobody** — optional, see below | `mic unavailable … no render device matches « VB-Audio »`; the session goes on, the browser shows no mic button | — |
 
 Host side, for completeness: the TURN relay is the Debian `coturn` package,
-declared in `nivuus-package.yaml` (`apt:`). `nivuus update` installs it once
-nivuus/installer#124 is merged; before that, a desk adopted by hand never got it, and every
+declared in `nivuus-package.yaml` (`apt:`). `nivuus update` installs it since
+nivuus/installer#124; before that, a desk adopted by hand never got it, and every
 session logged `TURN allocation impossible … no TURN allocation obtained within
-2s`. Without TURN, only browsers on the LAN can connect at all.
+2s`. Without TURN, only browsers on the LAN can connect at all. See
+"The TURN relay, host side" below.
 
 ## The black window, and how to read it
 
@@ -57,3 +58,42 @@ personal only, so nothing ships or downloads it. With it absent the agent
 falls back by design — no render thread, `mic: false` in `ready`, no
 microphone button — and never routes the user's voice to the guest's
 speakers. Installing it is the owner's call, by hand.
+
+## The TURN relay, host side
+
+The relay is the Debian `coturn` package (4.6.1-2 on trixie), run by its own
+`coturn.service` as user `turnserver`. desk only configures it:
+
+| What | Who | Missing or wrong, it looks like | Check (on the host) |
+| --- | --- | --- | --- |
+| `coturn` installed | `apt: [coturn]`, installed by the engine and by `nivuus update` before the hooks | `install` refuses: `group 'turnserver' is absent from /etc/group` | `dpkg-query -W coturn` |
+| `/etc/turnserver.conf` `root:turnserver 0640` | `install` (`installed_files.relay_group_gid`) — the override coturn's postinst registers | coturn logs `Cannot find config file` and runs on its DEFAULTS: every interface, no peer restriction | `stat -c '%U:%G %a' /etc/turnserver.conf` |
+| coturn running on the file just laid | `activate` restarts `coturn.service` | the relay keeps an older secret or address: allocations get `401` | `systemctl is-active coturn`; `journalctl -u coturn -b \| grep 'Listener address'` |
+| The guest reaches the relay | the host firewall, by hand — on the reference host the zone `internal` carries `rule family="ipv4" source address="192.168.3.0/24" accept`, which covers it | the agent logs `TURN allocation impossible` every session | `firewall-cmd --zone=internal --list-rich-rules`, or `--query-port=3478/udp` |
+| Off-LAN browsers reach the relay | **nobody** — host firewall, by hand | sessions from outside the LAN never connect | `firewall-cmd --zone=external --list-ports` shows `3478/udp 49160-49200/udp` |
+
+**One relay address, the public one.** coturn listens and relays on the
+address of the default route (`listening-ip`/`relay-ip`), and every peer —
+browser and agent alike — is handed `TURN_URL=turn:<that address>:3478`. The
+guest reaches it by hairpin: its packets to the host's own public address are
+delivered locally, through the firewalld zone of the interface they arrive on
+(`internalBridge`, zone `internal`). That zone must accept `3478/udp` from the
+guest, or the agent never gets an allocation. ⚠️ Inferred from the ruleset
+(2026-12-01), not yet observed: it is confirmed when, with coturn running,
+`C:\nivuus\agent.log` stops logging `TURN allocation impossible`. Before that
+date nothing listened on the public address at all — the stray
+`docker-compose.coturn.yml` containers were bound to `192.168.3.1` only, while
+`TURN_URL` named the public address. A second listener on `192.168.3.1` would not
+avoid that rule (same interface, same zone) and would need a second URL for the
+agent. `49160-49200/udp` on `internal` is only needed for the pair "browser's
+relayed candidate ↔ agent's host candidate"; the pair "agent's relayed
+candidate ↔ browser" works without it.
+
+**Nothing refreshes the address when the WAN's DHCP lease changes it.** It is
+written into `desk.env` (`TURN_URL`) and `turnserver.conf` by `install`, and
+read again only at the next `nivuus update` of desk. After a change, coturn
+cannot bind (it retries for about a minute and exits 255, measured), and every
+session is LAN-only until desk is laid again. `activate` fails on it loudly
+(`coturn.service could not be restarted`). Drift check:
+`grep -c "^listening-ip=$(ip -4 -o addr show dev "$(ip -4 route show default | awk '{print $5; exit}')" | awk '{split($4,a,"/"); print a[1]}')$" /etc/turnserver.conf`
+→ `1` when current, `0` when stale.
