@@ -38,7 +38,7 @@ md-5 = "0.11"
 # integrity check came to depend on it. 0.10 and not 0.11: it shares `digest`
 # 0.10 and `cpufeatures` 0.2 with `sha1`, so it adds no crate version to the
 # tree (0.11 would duplicate `cpufeatures`).
-sha2 = "0.10"
+sha2 = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 # Direct dependency required by the `#[windows::core::implement]` macro
