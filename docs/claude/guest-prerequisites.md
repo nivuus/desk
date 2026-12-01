@@ -9,15 +9,15 @@ from a guest that "worked before".
 
 | Prerequisite | Who puts it there | Missing, it looks like | Check (in the guest) |
 | --- | --- | --- | --- |
-| Inbound UDP firewall rule for the agent | installer stage `40-agent.ps1`, re-verified by `99-marker.ps1` (installer PR #123, provision B6) | **black window**, see below | `Get-NetFirewallRule -Name nivuus-desk-agent-udp-in` → Enabled True, Action Allow |
+| Inbound UDP firewall rule for the agent | installer stage `40-agent.ps1`, re-verified by `99-marker.ps1` — **once nivuus/installer#123 is merged** (provision B6); until then, nobody: create it by hand | **black window**, see below | `Get-NetFirewallRule -Name nivuus-desk-agent-udp-in` → Enabled True, Action Allow |
 | `Client-ProjFS` optional feature | declared in `guest-requirements.json`, applied by console's `nivuus-guest-requirements.timer` (every 5 min while the guest runs) | the file bridge exits 1 in a loop: `chargement de ProjectedFSLib.dll` | `Get-WindowsOptionalFeature -Online -FeatureName Client-ProjFS` → Enabled |
 | SudoVDA (virtual display driver) | installer stage `25-apollo.ps1` (Apollo's bundle), verified by `99-marker.ps1` | no virtual output can be created | `Get-PnpDevice -Class Display` lists `SudoMaker Virtual Display Adapter`, Status OK |
 | Agent in the interactive session | installer stage `40-agent.ps1`, scheduled task `guacamole-agent` (AtLogOn, Interactive) | capture and input fail | `Get-Process agent` → SessionId of the console session (`quser`) |
 | VB-Audio cable (microphone) | **nobody** — optional, see below | `mic unavailable … no render device matches « VB-Audio »`; the session goes on, the browser shows no mic button | — |
 
 Host side, for completeness: the TURN relay is the Debian `coturn` package,
-declared in `nivuus-package.yaml` (`apt:`). `nivuus update` installs it since
-installer PR #124; before that, a desk adopted by hand never got it, and every
+declared in `nivuus-package.yaml` (`apt:`). `nivuus update` installs it once
+nivuus/installer#124 is merged; before that, a desk adopted by hand never got it, and every
 session logged `TURN allocation impossible … no TURN allocation obtained within
 2s`. Without TURN, only browsers on the LAN can connect at all.
 
@@ -28,7 +28,9 @@ port** of the guest (192.168.3.2). A LAN browser announces its host candidate
 as an mDNS `.local` name the agent cannot resolve, so the connectivity checks
 must come **in** from the browser. The rebuilt guest has the Windows Firewall
 on, its NIC in the **Public** category, default inbound = block — so without
-the rule above, every check is dropped.
+the rule above, those checks are dropped. ⚠️ On 2026-12-01 this was inferred
+from the configuration (drop logging off, candidates not logged); it is
+confirmed only when adding the rule makes `ICE state` reach `Connected`.
 
 What the agent log (`C:\nivuus\agent.log`) then shows, and why it misleads:
 
