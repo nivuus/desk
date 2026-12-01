@@ -53,7 +53,7 @@ from commun import (
 from depot_arbre import copier_arbre, make_world_readable
 from depot_node import deposer_node, racine_node_source
 from env_file import activate_variables
-from preflight import raisons_de_pre_vol
+from preflight import raisons_de_pre_vol, raisons_relais
 from installed_files import (
     PORT_TURN,
     write_env,
@@ -209,7 +209,7 @@ def main() -> int:
     # HERE, before a single byte of `desk.env` — hence before a secret — touches
     # the disk.
     prefixe_node, raison_node = racine_node_source(root)
-    raisons = raisons_de_pre_vol(RACINE, prefixe_node)
+    raisons = raisons_de_pre_vol(RACINE, prefixe_node) + raisons_relais(root)
     if raison_node:
         raisons = [r for r in raisons if not r.startswith("no Node runtime")]
         raisons.append(raison_node)

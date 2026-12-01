@@ -207,8 +207,8 @@ with tempfile.TemporaryDirectory() as tmp1:
           f"relay-ip={FACTS['turn_relais']}" in contenu_turn, True)
     check("turnserver.conf carries the SAME secret as TURN_SECRET",
           f"static-auth-secret={env1['TURN_SECRET']}" in contenu_turn, True)
-    check("turnserver.conf is in 600 (it carries a secret)",
-          oct(os.stat(turnconf).st_mode & 0o777), oct(0o600))
+    check("turnserver.conf is 0640 (secret; group: test_desk_turn_conf.py)",
+          oct(os.stat(turnconf).st_mode & 0o777), oct(0o640))
 
 # --- Installation 2, WITHOUT facts: the independent derivation ---------------
 with tempfile.TemporaryDirectory() as tmp2:

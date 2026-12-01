@@ -11,6 +11,8 @@ daemon reads its configuration through). Same convention as `commun.py` and
 """
 import pathlib
 
+from installed_files import RelayGroupMissing, relay_group_gid
+
 
 # --- The PRE-FLIGHT: everything missing is said BEFORE a secret is written --
 #
@@ -65,3 +67,18 @@ def raisons_de_pre_vol(racine_source: pathlib.Path, prefixe_node) -> list:
         raisons.append("no Node runtime to drop (see the reason "
                        "above)")
     return raisons
+
+
+def raisons_relais(root: pathlib.Path) -> list:
+    """The reason to refuse because coturn's daemon group is missing, if any.
+
+    Checked here, before `desk.env` is written, rather than only where
+    `turnserver.conf` is written at the very end of the hook: by then the
+    secrets are drawn and the tree is copied. See
+    `installed_files.relay_group_gid` for why the group is required.
+    """
+    try:
+        relay_group_gid(pathlib.Path(root) / "etc")
+    except RelayGroupMissing as exc:
+        return [str(exc)]
+    return []

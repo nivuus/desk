@@ -97,9 +97,25 @@ def poser_faux_node_bavard(prefixe: pathlib.Path, version: str) -> pathlib.Path:
     return prefixe / "bin"
 
 
+def poser_groupe_relais(racine) -> int:
+    """Gives `racine` an `etc/group` carrying `turnserver`, as coturn's
+    postinst does; returns its gid. The process's own gid stands in for the
+    real one, so the hook can `fchown` to it without root."""
+    gid = os.getgid()
+    group = pathlib.Path(racine) / "etc" / "group"
+    group.parent.mkdir(parents=True, exist_ok=True)
+    if not group.is_file():
+        group.write_text(f"turnserver:x:{gid}:\n", encoding="utf-8")
+    return gid
+
+
 def appeler(root, hw=None, answers=None, facts=None, env=None,
-            node_source=True):
+            node_source=True, relay_group=True):
     """Calls the hook like the engine: --phase/--root, stdin JSON.
+
+    `relay_group` (1 December 2026): `True` lays the `turnserver` group
+    that coturn's package creates (see `poser_groupe_relais`); `False`
+    leaves the root without it (the refusal scenario).
 
     `node_source` (30 August 2026): `True` sets `DESK_NODE_SOURCE` to a
     FAKE Node prefix built under `root` (see
@@ -110,6 +126,8 @@ def appeler(root, hw=None, answers=None, facts=None, env=None,
     # `install.py` reads nothing from it — see tests/test_desk_contrat_hw.py, which
     # freezes this contract. It carried `{"vm_windows": True}`, a key no
     # producer sets (Critical finding of the final branch review).
+    if relay_group:
+        poser_groupe_relais(root)
     contexte = {"hw": hw if hw is not None else {},
                 "answers": answers if answers is not None else REPONSES}
     if facts is not None:
