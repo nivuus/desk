@@ -2,7 +2,7 @@
 """Restarting the armed unit on the real machine, then proving it answers.
 
 Moved out of `hooks/activate.py` (it was at 475 lines out of 500): the
-start of the unit is its own concern. Imported like `vm.py` and
+start of the unit is its own concern. Imported like `commun.py` and
 `administration.py` — Python adds the directory of the LAUNCHED script to
 `sys.path`, no manipulation needed.
 
@@ -126,3 +126,36 @@ def bring_up(unit: str, env: dict, *, runtime_dir: pathlib.Path = SYSTEMD_RUNTIM
         return False, (f"{unit} restarted but {url} did not answer 200 within "
                        f"{timeout_s:g} s (last: {observed}); see journalctl -u {unit}")
     return True, f"{unit} restarted and {url} answers"
+
+
+# The Debian `coturn` package's unit (4.6.1-2, trixie): `Type=notify`, so
+# `systemctl restart` returns once the daemon has said it is ready, or fails.
+RELAY_UNIT = "coturn.service"
+
+
+def bring_up_relay(*, runtime_dir: pathlib.Path = SYSTEMD_RUNTIME_DIR,
+                   runner=subprocess.run) -> tuple:
+    """Restarts the native TURN relay so it reads the configuration just laid.
+
+    `install` rewrites `/etc/turnserver.conf` (its addresses and its secret
+    follow `desk.env`), and coturn only reads it at start: without a restart
+    the relay kept serving the configuration of the previous lay — or none,
+    when the package's own postinst had started it on its default file.
+    `(ok, message)`; `ok` False is FATAL for the caller, as for the platform.
+
+    A relay that cannot serve fails here rather than later: on an address the
+    machine no longer has (the WAN address after a DHCP change), coturn 4.6.1
+    retries the bind for about a minute, serving nothing, then exits 255
+    ("Fatal final failure"), so the `Type=notify` unit never reports ready and
+    `systemctl restart` fails after ~61 s (measured with the real unit under
+    systemd in a trixie container, 2026-12-01; the bare daemon in
+    scripts/prove-native-coturn.sh step 7).
+    """
+    if not systemd_booted(runtime_dir):
+        return True, (f"{RELAY_UNIT} not restarted: systemd is not the running "
+                      f"init ({runtime_dir} is absent); it starts at the next boot")
+    failure = restart_now(RELAY_UNIT, runner)
+    if failure:
+        return False, (f"{RELAY_UNIT} could not be restarted: {failure}; see "
+                       f"journalctl -u {RELAY_UNIT}")
+    return True, f"{RELAY_UNIT} restarted on the configuration just laid"

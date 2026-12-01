@@ -267,10 +267,11 @@ with tempfile.TemporaryDirectory() as tmp:
           "simulated build error" in detail, True)
 
 
-# === The COMPLETE hook, as a subprocess: the agent is published even when
-# the Windows VM is absent. console builds that VM from a payload that needs
-# this very agent, and the engine orders nothing between the activations of
-# two packages - so the publication must not wait behind the VM. ============
+# === The COMPLETE hook, as a subprocess: with console's WinRM path absent
+# (no guest to talk to), the agent is published AND the activation succeeds.
+# console builds the guest from a payload that needs this very agent, and the
+# engine orders nothing between the activations of two packages - so neither
+# the publication nor the activation may wait behind the guest. ============
 with tempfile.TemporaryDirectory() as tmp:
     root = pathlib.Path(tmp)
     poser_racine_installee(root)
@@ -279,13 +280,11 @@ with tempfile.TemporaryDirectory() as tmp:
     poser_faux_npm(bin_dir, root / "npm.log")
 
     r = appeler(root, bin_dir, packages_dir=False)      # console absent: no VM
-    check("complete hook without a VM: refused (rc != 0)", r.returncode != 0, True)
-    check("the refusal is about the VM, not about the agent",
-          "Windows VM does not answer" in (r.stderr or ""), True)
+    check("complete hook without a VM: succeeds (rc == 0)", r.returncode, 0)
     check("no Python traceback reaches the operator",
           "Traceback" in (r.stderr or ""), False)
     directory = root / "opt" / "nivuus" / "desk" / "agent"
-    check("THE AGENT WAS PUBLISHED BEFORE THE VM GATE REFUSED",
+    check("the agent is published without a VM",
           listing(directory) if directory.is_dir() else None,
           ["agent.exe", "agent.manifest.json"])
 
@@ -308,7 +307,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("the refusal names the publication and carries the build's error",
           "publishing agent.exe refused" in (r.stderr or "")
           and "no cross toolchain here" in (r.stderr or ""), True)
-    check("nothing was sent to the VM after the refusal",
+    check("nothing was sent to the guest",
           (root / "winrm.log").exists(), False)
     check("and no manifest claims an agent was published",
           (root / "opt" / "nivuus" / "desk" / "agent" / "agent.manifest.json").exists(),

@@ -202,7 +202,7 @@ pub enum DepuisCapteur {
     /// FIRST that acts: `Controleur::changer_plafond` bounds what the encoder
     /// produces, hence moves the ladder down one rung, hence reduces the
     /// RESOLUTION — the only lever D6's acceptance run measured as effective.
-    /// `rtc.bwe().set_desired_bitrate` additionally stops upward probing,
+    /// `rtc.bwe().set_bitrate` additionally stops upward probing,
     /// excessive in principle with N windows.
     ///
     /// ⚠️ **The second is not "the real cause of congestion with N

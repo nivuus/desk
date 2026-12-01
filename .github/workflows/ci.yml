@@ -123,8 +123,20 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
+  # The server (plateforme/). This job used to run ci-node.yml with its
+  # defaults - the repository root on Node 20 - and the root package.json
+  # defines no typecheck, lint or test script, so every step printed "No
+  # <script> script, skipping." and the job went green having run nothing.
+  # The server's suite therefore never ran in CI, and
+  # securite/secrets.test.ts stayed red on main, unseen, for months. Node 24 is the server's engines.node. `npm test` is the
+  # SQLite pass; the Postgres pass (`npm run test:postgres`) needs a
+  # database service and is NOT covered here.
   node:
     uses: nivuus/.github/.github/workflows/ci-node.yml@main
+    with:
+      working-directory: plateforme
+      node-version: "24"
+      scripts: typecheck test
   shell:
     uses: nivuus/.github/.github/workflows/ci-shell.yml@main
     with:

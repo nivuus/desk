@@ -11,14 +11,13 @@ cross it. This repository forbids compressing code to avoid an extraction
 own commit, with no behaviour change: the same functions, the
 same body, the same docstring, only moved.
 
-Like `hooks/vm.py` (task 6), this module IS NOT a hook runnable on its own
+Like `hooks/commun.py`, this module IS NOT a hook runnable on its own
 (no `--phase`/stdin JSON): `hooks/activate.py` imports it
 (`from administration import create_admin_account, enroler_agent_plateforme`),
-exactly as it already imports `vm.py` — Python automatically adds the
+exactly as it imports `commun.py` — Python automatically adds the
 directory of the LAUNCHED SCRIPT (`hooks/`) to `sys.path`, so this import
 resolves without any extra manipulation, neither here nor in the caller. Tests
-load it by explicit file path (`importlib`), as
-`tests/test_desk_vm.py` already does for `vm.py`, if they want to exercise it
+load it by explicit file path (`importlib`) if they want to exercise it
 alone; in practice, this module is already fully covered through the
 complete hook by `tests/test_desk_activate.py` (Scenario 1), whose
 behaviour did not change.

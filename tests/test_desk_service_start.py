@@ -20,7 +20,8 @@ import time
 
 RACINE = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE / "hooks"))
-from service_start import bring_up, health_url, systemd_booted  # noqa: E402
+from service_start import (  # noqa: E402
+    RELAY_UNIT, bring_up, bring_up_relay, health_url, systemd_booted)
 
 failures = []
 UNIT = "desk-plateforme.service"
@@ -162,6 +163,52 @@ with tempfile.TemporaryDirectory() as tmp:
     ok, message = bring_up(UNIT, {}, runtime_dir=booted_dir, runner=Recorder(),
                            timeout_s=1)
     check("no PLATEFORME_HOTE/PORT: failure", ok, False)
+
+    # --- 9. The native TURN relay is restarted on the configuration laid -------
+    check("relay unit: the Debian coturn package's", RELAY_UNIT, "coturn.service")
+    runner = Recorder()
+    ok, message = bring_up_relay(runtime_dir=booted_dir, runner=runner)
+    check("relay: success", ok, True)
+    check("relay: daemon-reload then restart coturn", runner.commands,
+          [["systemctl", "daemon-reload"], ["systemctl", "restart", RELAY_UNIT]])
+
+    # --- 10. A relay that cannot be restarted is fatal, and named ---------------
+    ok, message = bring_up_relay(runtime_dir=booted_dir,
+                                 runner=Recorder(failing="restart"))
+    check("relay restart failure: fatal", ok, False)
+    check("relay restart failure: names the unit and its journal",
+          "coturn.service could not be restarted" in message
+          and "journalctl -u coturn.service" in message, True)
+
+    # --- 11. Not the running init: non-fatal, nothing run ----------------------
+    runner = Recorder()
+    ok, _ = bring_up_relay(runtime_dir=absent_dir, runner=runner)
+    check("relay, constrained environment: non-fatal", ok, True)
+    check("relay, constrained environment: systemctl never called",
+          runner.commands, [])
+
+# --- 12. activate restarts the relay LAST, and only on the real root ---------
+# Last: a relay that cannot start must not stop the agent publication, the
+# account or the enrolment LAN sessions need; it still fails the activation.
+import contextlib  # noqa: E402
+import io  # noqa: E402
+import activate  # noqa: E402
+
+calls = []
+real_relay = activate.bring_up_relay
+try:
+    for relay_ok, root, want_status, want_calls in (
+            (True, pathlib.Path("/"), 0, 1), (False, pathlib.Path("/"), 1, 1),
+            (False, pathlib.Path("/tmp/a-test-root"), 0, 0)):
+        calls.clear()
+        activate.bring_up_relay = lambda ok=relay_ok: (calls.append(1), (ok, "relay"))[1]
+        with contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            status = activate.finish(root, "summary")
+        check(f"finish(relay ok={relay_ok}, root={root}): exit status", status, want_status)
+        check(f"finish(relay ok={relay_ok}, root={root}): relay restarts", len(calls), want_calls)
+finally:
+    activate.bring_up_relay = real_relay
 
 if failures:
     print(f"FAILED ({len(failures)})")

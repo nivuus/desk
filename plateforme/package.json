@@ -17,15 +17,15 @@
     "admin:attribuer": "tsx src/admin/attribuer-vm.ts"
   },
   "dependencies": {
-    "pg": "^8.23.0",
-    "ws": "^8.18.0"
+    "pg": "^8.23.1",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",
-    "@types/ws": "^8.5.12",
-    "tsx": "^4.19.0",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.15",
     "typescript": "^5.5.0",
     "vite": "^8.3.8",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   }
 }

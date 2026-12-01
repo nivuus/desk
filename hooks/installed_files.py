@@ -9,7 +9,7 @@ was at 454 lines out of 500. This repository paid twelve times for retroactive
 compression; the rule is "EXTRACT, NEVER COMPRESS, in a task
 dedicated to it BEFORE the one that adds".
 
-Like `hooks/commun.py`, `hooks/depot_arbre.py` and `hooks/vm.py`, this module
+Like `hooks/commun.py`, `hooks/depot_arbre.py` and `hooks/env_file.py`, this module
 IS NOT a hook runnable on its own (no `--phase`, no stdin JSON):
 `hooks/install.py` imports it, and Python automatically adds the directory
 of the LAUNCHED script (`hooks/`) at the head of `sys.path`, so the import resolves without
@@ -24,15 +24,13 @@ lie in their new location.
 """
 import pathlib
 import secrets
-import stat
 
 from atomic_file import replace_file
 from turn_peers import peer_restriction_lines
 
-# The standard TURN port, the one docker-compose.coturn.yml sets through
-# `--listening-port=3478` — the only value that makes the URL
-# announced to clients (TURN_URL) match the port coturn actually
-# listens on.
+# The standard TURN port, written as `listening-port` into turnserver.conf —
+# the only value that makes the URL announced to clients (TURN_URL) match
+# the port coturn actually listens on.
 PORT_TURN = 3478
 
 
@@ -141,11 +139,11 @@ def write_turnserver_conf(chemin: pathlib.Path, turn_ecoute: str,
     """Lays down the native configuration of the Debian `coturn` package.
 
     The directive names and their syntax were checked against the coturn
-    4.6.1 sources, the version Debian trixie ships (4.6.1-2):
-    `examples/etc/turnserver.conf` and the option table of
-    `src/apps/relay/mainrelay.c`. The file has NOT been run by a coturn on
-    this machine (`coturn` is not installed on it) — the first
-    `turnserver -c this-file` actually run remains the check of record.
+    4.6.1 sources, the version Debian trixie ships (4.6.1-2), and the file is
+    RUN by that coturn in `scripts/prove-native-coturn.sh` (2026-12-01): no
+    configuration complaint, listener and relay on the written addresses,
+    an allocation with `ice.ts` credentials relays to the allowed peer, a
+    denied private peer gets 403, a wrong credential gets nothing.
 
     The relay's peers are confined by `turn_peers.peer_restriction_lines`:
     every non-public destination and the relay's own addresses are denied,
@@ -154,20 +152,25 @@ def write_turnserver_conf(chemin: pathlib.Path, turn_ecoute: str,
     `ValueError` BEFORE anything is written: coturn would skip the entry it
     cannot parse and start anyway.
 
-    🔴 LAID DOWN, NOT ARMED BY THIS HOOK — BUT THE DISTRIBUTION ARMS IT.
-    Nothing here enables or starts coturn. However the Debian package, which
-    the manifest's `apt:` list installs, enables and starts `coturn.service`
-    at installation (`debian/rules` runs `dh_installsystemd` with its
-    defaults), and that unit runs `turnserver -c /etc/turnserver.conf`
-    directly: it does not read `/etc/default/coturn` (TURNSERVER_ENABLED is
-    only read by the SysV init script). On a systemd host the relay
-    therefore runs with this file as soon as both are in place.
+    Nothing here starts coturn. The Debian package, which the manifest's
+    `apt:` list installs, enables and starts `coturn.service` at
+    installation, and that unit (read in 4.6.1-2: `User=turnserver`,
+    `Type=notify`, `ExecStart=/usr/bin/turnserver -c /etc/turnserver.conf
+    --pidfile=`) has no `EnvironmentFile`: `/etc/default/coturn` and its
+    TURNSERVER_ENABLED are only read by the SysV init script, irrelevant on
+    systemd. `activate` restarts the unit so it reads the file just laid
+    (`service_start.bring_up_relay`).
+
+    🔴 An unreadable file is not a refusal: coturn logs "Cannot find config
+    file" and starts on its DEFAULTS — every interface, and in the
+    scripts/prove-native-coturn.sh run against the previous 0600 root:root
+    file, it relayed to a private peer this file denies. Hence the required
+    group below, never a silent 0600.
     """
     restrictions = "\n".join(
         peer_restriction_lines(vm_address, (turn_ecoute, turn_relais)))
     corps = f"""# turnserver.conf — laid down by the install hook of the desk package.
-# Directives checked against the coturn 4.6.1 sources (Debian trixie), not yet
-# run by a coturn on this disk — see the docstring of write_turnserver_conf.
+# Run by the real coturn 4.6.1 of Debian trixie: scripts/prove-native-coturn.sh.
 listening-port={PORT_TURN}
 listening-ip={turn_ecoute}
 relay-ip={turn_relais}
@@ -186,29 +189,61 @@ log-file=stdout
 {restrictions}
 """
     # This file holds `static-auth-secret` in plain text: replaced atomically
-    # like `write_env`, never readable by "other". See `turnserver_conf_owner`
-    # for the group the coturn daemon needs.
-    mode, gid = turnserver_conf_owner(chemin)
-    replace_file(chemin, corps, mode, gid)
+    # like `write_env`, never readable by "other", and readable by the coturn
+    # daemon through its group (see `relay_group_gid`).
+    replace_file(chemin, corps, 0o640, relay_group_gid(chemin.parent))
 
 
-def turnserver_conf_owner(chemin: pathlib.Path) -> tuple:
-    """The (mode, gid) the replaced `turnserver.conf` must carry.
+# The group the Debian `coturn` package runs its daemon under, and through
+# which it reads `/etc/turnserver.conf`.
+RELAY_GROUP = "turnserver"
 
-    The Debian `coturn` package (4.6.1-2, trixie: `debian/coturn.postinst`)
-    registers `dpkg-statoverride root turnserver 640 /etc/turnserver.conf`,
-    and its unit runs the daemon as `User=turnserver`/`Group=turnserver`:
-    the daemon reads its configuration through the GROUP read bit. Replacing
-    the inode would drop that group and lock the daemon out of its own
-    configuration, so when the existing file grants group read, its group
-    and that bit are kept (0640). Otherwise — no file yet, or a file without
-    group read — the new file is owner-only (0600), returned with no group
-    change. "Other" never gets anything in either case.
+
+class RelayGroupMissing(RuntimeError):
+    """The coturn daemon's group does not exist on the target root."""
+
+
+def relay_group_gid(etc_dir: pathlib.Path) -> int:
+    """The gid of `turnserver` in `<etc_dir>/group`, or RelayGroupMissing.
+
+    The Debian `coturn` package (4.6.1-2, trixie) creates the system group
+    `turnserver` in its postinst, registers `dpkg-statoverride root
+    turnserver 640 /etc/turnserver.conf`, and its unit runs the daemon as
+    `User=turnserver`/`Group=turnserver` (read in the installed package,
+    2026-12-01). The daemon therefore reads its configuration through the
+    GROUP read bit: the file must be `root:turnserver 0640`, the very
+    override dpkg itself applies.
+
+    It used to be `0600 root:root` whenever the existing file did not
+    already grant group read — always on a host where coturn was installed
+    after desk had laid the file, and on every fresh root. The daemon could
+    not read it, and nothing said so. The group is now required: the
+    manifest declares `apt: [coturn]` and the installer installs declared
+    apt packages BEFORE any install hook runs (install engine and `nivuus
+    update` alike), so a missing group means coturn is not installed on this
+    root, and writing a file its daemon cannot read would only hide that.
+
+    The group database is read from the TARGET root (`etc_dir` is the
+    directory that holds `turnserver.conf`, i.e. `<root>/etc`), never through
+    `grp`, which reads the running system's: under `--root` they differ.
     """
+    path = pathlib.Path(etc_dir) / "group"
     try:
-        existing = chemin.stat()
+        lines = path.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
-        return 0o600, None
-    if existing.st_mode & stat.S_IRGRP:
-        return 0o640, existing.st_gid
-    return 0o600, None
+        lines = []
+    for line in lines:
+        fields = line.split(":")
+        if len(fields) >= 3 and fields[0] == RELAY_GROUP:
+            try:
+                return int(fields[2])
+            except ValueError:
+                raise RelayGroupMissing(
+                    f"{path}: the gid of group {RELAY_GROUP!r} is not a "
+                    f"number ({fields[2]!r})") from None
+    raise RelayGroupMissing(
+        f"group {RELAY_GROUP!r} is absent from {path}: the Debian coturn "
+        "package, declared in this package's manifest (apt: [coturn]), is "
+        "not installed on this root, and its daemon could not read "
+        "turnserver.conf. Install it (`apt-get install coturn`) and replay "
+        "the install")

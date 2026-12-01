@@ -130,14 +130,14 @@ const EXCEPTIONS: readonly Exception[] = [
             "(`bash -n`): the script is never run, and the value reaches " +
             'no VM.',
     },
-    {
-        file: 'docs/superpowers/plans/journaux-corrections/instrument/compter-enrolements.sh',
-        nom: 'PLATEFORME_SECRET_JETON',
-        empreinte: '6b82a0dca0d6fa4d',
-        raison:
-            "The signing secret of an ACCEPTANCE instrument, drawn for that " +
-            "acceptance run and dead with it. It signs no token of a live service.",
-    },
+    // ❌ **TWO PER-PATH EXCEPTIONS WERE REMOVED HERE ON 2026-11-30**:
+    // `journaux-corrections/instrument/compter-enrolements.sh` and
+    // `journaux-plateforme-p3/instrument/rouge-1a.ts`, both on
+    // `PLATEFORME_SECRET_JETON`. The history rewrite of 2026-09-08 replaced
+    // their acceptance-run values with a redaction marker, so the pinned
+    // fingerprints matched nothing any more and this file turned red. The
+    // marker is now covered, for ALL paths, by the redaction branch of
+    // `inoffensive` — the same move batch 33 made for the ellipsis.
     {
         file: 'docs/superpowers/plans/journaux-plateforme-p3/instrument/jouer.sh',
         nom: 'TURN_SECRET',
@@ -147,12 +147,14 @@ const EXCEPTIONS: readonly Exception[] = [
             "precisely so that it is not mistaken for the one of the real relay.",
     },
     {
-        file: 'docs/superpowers/plans/journaux-plateforme-p3/instrument/rouge-1a.ts',
-        nom: 'PLATEFORME_SECRET_JETON',
-        empreinte: '2923f1439452d95c',
+        file: 'docs/superpowers/plans/journaux-lot3-pilotes/rejouer.sh',
+        nom: 'RECETTE_MOTDEPASSE',
+        empreinte: '166ad684de192097',
         raison:
-            'Likewise: the signing fixture of red run ①A of P3, named ' +
-            '« recette-p3-… », dead with its acceptance run.',
+            "The lot 3 replay script of the twelve acceptance pilots. The value " +
+            "is a sentence meaning « not applicable in pomerium mode »: the " +
+            "service under test ran in `pomerium` mode, where the password " +
+            "route is withdrawn, so no password is ever sent and none exists.",
     },
     {
         file: 'plateforme/src/config.test.ts',
@@ -176,6 +178,16 @@ const EXCEPTIONS: readonly Exception[] = [
             "would be reported just the same; and concatenating the string to dodge " +
             "the regular expression would be worse than the harm: the fixture would become " +
             "invisible to any future audit, whereas here it is visible and discussed.",
+    },
+    {
+        file: 'tests/test_desk_install.py',
+        nom: 'PLATEFORME_SECRET_JETON',
+        empreinte: '0466788a013bb632',
+        raison:
+            "A six-character fixture that the test of `lire_secret_persiste` " +
+            "writes into a temporary env file, to check that a value already " +
+            "persisted is reused as is. It signs nothing, and `lireConfig` " +
+            "would refuse it anyway: it is far under `LONGUEUR_SECRET_MIN`.",
     },
 ];
 
@@ -219,6 +231,21 @@ function inoffensive(value: string): boolean {
     // denounced, and a real secret that was exactly three dots is
     // not a secret.
     if (value === '...' || value === '…') return true;
+    // 🔴 A HISTORY-REWRITE REDACTION MARKER — added on 2026-11-30, after
+    // the history rewrite of 2026-09-08 turned this file red. The rewrite
+    // replaced leaked values with a marker made of upper-case words between
+    // three asterisks on each side: the shape `git filter-repo
+    // --replace-text` writes (its default is the word REMOVED in that
+    // frame). Two per-path exceptions pinned the values from before the
+    // rewrite and stopped matching; the marker is a CLASS, closed here at
+    // the level of the value, as batch 33 did for the ellipsis.
+    //
+    // ⚠️ WHAT THIS BRANCH DOES NOT OPEN: the WHOLE value must be the frame
+    // around upper-case words, digits, hyphens and underscores — the same
+    // alphabet the identifier branch above already accepts. Any lower-case
+    // letter, any other sign, or anything before or after the frame stays
+    // denounced.
+    if (/^\*{3}[A-Z][A-Z0-9_-]*\*{3}$/.test(value)) return true;
     return false;
 }
 

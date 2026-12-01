@@ -38,6 +38,21 @@ repository (`grep -rn vm_repond hooks/`, before removal, only returned
 that would do the same thing: a value hardcoded in the emission
 dict of `resolve.py`, rather than derived from a measurement.
 
+🔴 THIS HOOK NEVER CONTACTS THE WINDOWS GUEST (30 November 2026). It used to
+enable ProjFS (and to refuse VB-Audio) through console's WinRM path, and to
+exit 1 when the guest did not answer - which made `nivuus update desk` fail
+almost every time, the guest being hibernated most of its life by console's
+vm-idle-shutdown, although the platform restart and the agent publication
+had succeeded. The guest, its power cycle and its WinRM access belong to
+console, which already delivers desk's agent into it when it wakes
+(console/guest/agent_sync.py). So desk DECLARES what its agent needs in the
+guest - `guest-requirements.json` at the package root, which the engine
+copies to `/opt/nivuus-packages/desk/` with the rest of the tree - and
+console applies it whenever the guest runs
+(console/guest/guest_requirements.py, nivuus-guest-requirements.timer).
+Nothing below needs the guest: the account, the enrolment and the
+assignment only talk to the platform's database.
+
 🔴 ARMING IS A LINK, NEVER `systemctl enable`. Same doctrine as
 `console/hooks/activate.py` (the only precedent in that sibling repository):
 `systemctl` fails SILENTLY in a constrained environment — a
@@ -115,10 +130,9 @@ import sys
 
 from administration import assign_vm_to_user, create_admin_account, enroler_agent_plateforme
 from agent_payload import publish_agent
-from commun import read_stdin_context, read_vm_address
+from commun import read_stdin_context, read_vm_address, vb_audio_refusal
 from env_file import ACTIVATE_KEYS, add_env_variables, read_env_file
-from service_start import bring_up
-from vm import poser_projfs, poser_vb_audio
+from service_start import bring_up, bring_up_relay
 
 # --- What task 4 set up, and what this hook arms or completes -----------
 UNITE = "desk-plateforme.service"
@@ -193,6 +207,15 @@ def main() -> int:
     answers = contexte.get("answers")
     answers = answers if isinstance(answers, dict) else {}
 
+    # VB-Audio cannot be honoured (no payload exists). `resolve` already
+    # refused it before the installation; refusing again HERE, before any
+    # side effect, keeps an activation replayed alone from arming, publishing
+    # or enrolling on a request it will never satisfy.
+    refusal = vb_audio_refusal(answers)
+    if refusal:
+        print(f"desk activate: {refusal}", file=sys.stderr)
+        return 1
+
     # `hw` carries resolve's facts, MERGED (see the top
     # docstring): `port` is among them if no generic detector has
     # already produced it under that name. Purely informative here — the port itself
@@ -221,13 +244,10 @@ def main() -> int:
             print(f"desk activate: {service_state}", file=sys.stderr)
             return 1
 
-    # Publishing agent.exe (see hooks/agent_payload.py). BEFORE everything
-    # that needs the Windows VM, and never behind the idempotence guard:
-    # `console` stages a guest payload from this publication, and the VM the
-    # steps below talk to does not exist until `console` has built it. The
-    # engine orders nothing between the activations of two packages, so the
-    # one thing this hook can guarantee is that the agent is published even
-    # when the rest of this activation then stops on an absent VM.
+    # Publishing agent.exe (see hooks/agent_payload.py). Never behind the
+    # idempotence guard: `console` stages a guest payload from this
+    # publication and delivers it to an existing guest when it wakes
+    # (console/guest/agent_sync.py), so every activation republishes.
     emettre({"event": "progress", "pct": 20,
               "msg": "Building agent.exe and publishing it (cross build)"})
     try:
@@ -240,66 +260,13 @@ def main() -> int:
               "msg": f"agent.exe published in {agent.binary.parent} "
                      f"(sha256 {agent.sha256})"})
 
-    # 🔴 TASK 6 — WHAT `desk` SETS UP IN THE VM, THROUGH THE WINRM PATH OF
-    # `console`. Placed HERE, BEFORE the rest (account, enrolment), and never
-    # behind the idempotence guard below (`AGENT_VM`/`AGENT_SECRET`):
-    # these two setups are independent of the state of `plateforme/`
-    # (`Enable-WindowsOptionalFeature` is natively idempotent — replaying
-    # it breaks nothing), and gating them behind the account's idempotence
-    # would make a first failure HERE, occurring AFTER an already
-    # successful enrolment, never be retried by a later replay.
-    #
-    # 🔴 THE WINDOWS VM GATE LIVES HERE, SINCE THE FINAL BRANCH REVIEW
-    # (August 30th, 2026), AND NO LONGER IN `resolve`. `hooks/resolve.py` carried
-    # `if not hw.get("vm_windows"): refuser(...)`: a key that NO
-    # producer of the engine sets (`common/hardware.py::detect_all()` returns
-    # eight, none of that name), tested at a phase — before `partition()` — where
-    # the target disk, hence the system, hence the VM, do not exist yet.
-    # See the matching comment block in `resolve.py` for the
-    # three complete reasons.
-    #
-    # HERE, the VM can exist: `activate` runs after the reboot, on the
-    # installed system, with the network, and `console` — a HARD prerequisite of the
-    # manifest, hence activated BEFORE `desk` — has provisioned it. The gate is
-    # therefore a MEASUREMENT, never a key read: the first WinRM exchange
-    # below IS the test. If it fails, it is not "ProjFS could not
-    # be enabled", it is "the VM is not there", and the message says so.
-    #
-    # ⚠️ WHY NOT A SEPARATE, READ-ONLY PROBE BEFORE THIS ONE:
-    # it would cost a second WinRM round trip that could say nothing
-    # more than the first — and its success criterion (a non-empty output)
-    # is not reliable, `winrm_exec.py` legitimately returning an empty output
-    # for a command that prints nothing. A check that cannot
-    # distinguish its two values is not a check: we keep the one that
-    # can.
+    # What the agent needs INSIDE the guest (ProjFS for its file bridge) is
+    # not set up here: see the head docstring. Said in the progress stream so
+    # that an operator knows where to look.
     emettre({"event": "progress", "pct": 25,
-              "msg": "Checking the Windows VM, then setting up ProjFS "
-                     "(console's WinRM path)"})
-    try:
-        etat_projfs = poser_projfs()
-    except (FileNotFoundError, RuntimeError) as exc:
-        print("desk activate: the Windows VM does not answer on console's "
-              "WinRM path — desk orchestrates a Windows remote desktop over WebRTC "
-              "and has nothing to do without it (console provisions it, see the "
-              "'console' prerequisite of the manifest; it is HERE, after the "
-              "reboot, that this condition is tested, never in "
-              f"resolve, where the VM cannot exist yet): {exc}",
-              file=sys.stderr)
-        return 1
-    # The reboot is NOTED and SAID HERE, it is never taken: see
-    # hooks/vm.py::poser_projfs. An operator reading this message knows a
-    # reboot of the VM remains their responsibility.
-    if etat_projfs.redemarrage_requis:
-        print("desk activate: ProjFS enabled in the VM; a reboot of "
-              "the VM is required for it to take effect (not triggered "
-              "automatically)", file=sys.stderr)
-
-    try:
-        poser_vb_audio(armee=bool(answers.get("vb_audio", False)))
-    except (FileNotFoundError, RuntimeError, NotImplementedError) as exc:
-        print(f"desk activate: VB-Audio setup in the VM refused: {exc}",
-              file=sys.stderr)
-        return 1
+             "msg": "Guest-side setup (guest-requirements.json) is applied by "
+                    "console whenever the Windows guest runs: see "
+                    "`journalctl -u nivuus-guest-requirements.service`"})
 
     plateforme_dir = root / PLATEFORME_RELATIF
     if not plateforme_dir.is_dir():
@@ -349,12 +316,9 @@ def main() -> int:
     # PARTIAL recovery outside the scope of this task, see the
     # report, § Reservations.
     if all(env_deja_pose.get(cle) for cle in ACTIVATE_KEYS):
-        emettre({"event": "progress", "pct": 100,
-                 "msg": f"desk: {service_state}; already activated (AGENT_VM/"
-                        "AGENT_SECRET already present in desk.env), account and "
-                        "enrolment skipped"})
-        emettre({"event": "done"})
-        return 0
+        return finish(root, f"desk: {service_state}; already activated (AGENT_VM/"
+                            "AGENT_SECRET already present in desk.env), account "
+                            "and enrolment skipped")
 
     email = str(answers.get("admin_email") or "")
     mot_de_passe = str(answers.get("admin_password") or "")
@@ -447,9 +411,26 @@ def main() -> int:
         print(f"desk activate: VM assignment refused: {raison}", file=sys.stderr)
         return 1
 
-    emettre({"event": "progress", "pct": 100,
-             "msg": f"desk: {service_state}; account created, agent enrolled, "
-                    "VM assigned"})
+    return finish(root, f"desk: {service_state}; account created, agent "
+                        "enrolled, VM assigned")
+
+
+def finish(root: pathlib.Path, summary: str) -> int:
+    """Restarts the TURN relay LAST, then reports. 0, or 1 if the relay failed.
+
+    Last on purpose: the relay only adds paths beyond the LAN, so a relay that
+    cannot start (no route, an address the machine lost) must not stop the
+    agent publication, the account or the enrolment that LAN sessions need.
+    It still fails the activation, loudly, naming the unit. Only on the real
+    machine, like the platform's restart (see the top docstring).
+    """
+    if str(root) == "/":
+        ok, relay_state = bring_up_relay()
+        if not ok:
+            print(f"desk activate: {summary}; but {relay_state}", file=sys.stderr)
+            return 1
+        summary = f"{summary}; {relay_state}"
+    emettre({"event": "progress", "pct": 100, "msg": summary})
     emettre({"event": "done"})
     return 0
 

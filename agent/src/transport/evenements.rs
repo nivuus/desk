@@ -202,8 +202,8 @@ impl Session {
                 // also names the `mid` concerned, which we have no use for
                 // with a single video track.
                 let bps = match kind {
-                    str0m::bwe::BweKind::Twcc(b) => b.as_u64(),
-                    str0m::bwe::BweKind::Remb(_, b) => b.as_u64(),
+                    str0m::bwe::BweKind::Twcc { estimate, .. } => estimate.as_u64(),
+                    str0m::bwe::BweKind::Remb { estimate, .. } => estimate.as_u64(),
                     // `BweKind` is `#[non_exhaustive]` on str0m's side: a
                     // future variant would fall here rather than prevent
                     // compilation. Nothing better to do than ignore an

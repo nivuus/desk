@@ -203,10 +203,13 @@ tard il était rouvert en plus grand.**
   that unit runs `turnserver -c /etc/turnserver.conf` and never reads
   `/etc/default/coturn`, whose `TURNSERVER_ENABLED` only the SysV init
   script tests. Why nothing listened on 3478 at the time was not
-  re-measured. Whether the hooks should keep the relay disarmed is the
-  owner's decision. The file the install hook lays down now denies every
-  non-public peer and allows only the controlled machine
-  (`hooks/turn_peers.py`).
+  re-measured. ~~Whether the hooks should keep the relay disarmed is the
+  owner's decision.~~ **Decided 2026-12-01: the relay runs, natively** —
+  `docker-compose.coturn.yml` is retired, `install` writes the file
+  `root:turnserver 0640` (refusing when coturn's group is absent) and
+  `activate` restarts `coturn.service`. The file denies every non-public
+  peer and allows only the controlled machine (`hooks/turn_peers.py`); it is
+  run by the real coturn in `scripts/prove-native-coturn.sh`.
 - 🔴 **UN REDÉMARRAGE DE L'AGENT ORPHELINE TOUTES LES FENÊTRES OUVERTES, ET
   RIEN NE LES RÉCUPÈRE.** Conséquence d'exploitation de la règle
   d'appartenance du lot 32I, mesurée deux fois le 31 août 2026 : après toute
