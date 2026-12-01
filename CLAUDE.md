@@ -137,6 +137,7 @@ Le détail de ce fichier vit dans `docs/claude/`. **Ne pas l'importer par `@`** 
 
 - [`docs/claude/module-conventions.md`](docs/claude/module-conventions.md) — Convention de module enfant `#[path]`/racine nue, et ses cas limites : à lire avant de créer ou d'extraire un module Rust.
 - [`docs/claude/vm-lifecycle.md`](docs/claude/vm-lifecycle.md) — Démarrer, attendre, arrêter la VM Windows ; WinRM, montage /media/vm : avant toute commande qui touche la VM.
+- [`docs/claude/guest-prerequisites.md`](docs/claude/guest-prerequisites.md) — What the rebuilt Windows guest must have (agent firewall rule, ProjFS, SudoVDA, session 1, optional VB-Audio) and how a missing one shows: read before diagnosing a black window.
 - [`docs/claude/commands.md`](docs/claude/commands.md) — Commandes de build, de test, de déploiement de l'agent, des services et des recettes navigateur.
 - [`docs/claude/environment-variables.md`](docs/claude/environment-variables.md) — Variables du serveur (`plateforme/`) et de l'agent (banc et produit) : avant d'en ajouter, d'en lire ou d'en désarmer une.
 - [`docs/claude/pitfalls-measurement-method.md`](docs/claude/pitfalls-measurement-method.md) — Comment mesurer sans se mentir (témoin négatif, rouge jamais vue, non-reproduction) : avant d'écrire ou de croire une mesure.

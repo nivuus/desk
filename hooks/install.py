@@ -53,6 +53,7 @@ from commun import (
 from depot_arbre import copier_arbre, make_world_readable
 from depot_node import deposer_node, racine_node_source
 from env_file import activate_variables
+from preflight import raisons_de_pre_vol, raisons_relais
 from installed_files import (
     PORT_TURN,
     write_env,
@@ -84,61 +85,6 @@ ASSETS = pathlib.Path(__file__).resolve().parent / "assets"
 
 def emettre(evenement: dict) -> None:
     print(json.dumps(evenement), flush=True)
-
-
-# --- The PRE-FLIGHT: everything missing is said BEFORE a secret is written --
-#
-# 🔴 IMPORTANT FINDING OF THE FINAL BRANCH REVIEW (30 August 2026), SHOWN BY
-# EXECUTION. `client/dist/` and `plateforme/node_modules/` are BOTH
-# gitignored: a freshly cloned repository, or one packaged by a chain that
-# never ran `npm install` nor `npm run build`, carries neither. Yet the
-# copy of `client/dist` came BEFORE the `tsx` guard, so this hook
-# gave a PYTHON TRACEBACK (`FileNotFoundError` raised from
-# `shutil.copytree`) where it knows how to write a sentence everywhere else — and
-# it gave it AFTER having already written `desk.env` WITH ITS TWO FRESHLY
-# DRAWN SECRETS. An aborted `install` therefore left an orphan secrets
-# file, which minor #9 ("a replayed install silently reforges the secret")
-# half described without seeing that half.
-#
-# 🔴 THE PRE-FLIGHT ENUMERATES, IT DOES NOT STOP AT THE FIRST GAP. An operator
-# who is told "`client/dist` is missing", builds it, and is then told
-# "`node_modules` is missing" has paid two round trips where one
-# was enough. It returns the WHOLE list.
-#
-# ⚠️ THIS PRE-FLIGHT DOES NOT REPLACE THE AFTER-COPY GUARDS (`proto/ts/
-# plateforme.ts` found, `node_modules/.bin/tsx` found): those
-# prove that the COPY succeeded, this one that the SOURCE exists. The two
-# can fail independently — a partial copy on a full disk
-# only shows up through the latter.
-
-def raisons_de_pre_vol(racine_source: pathlib.Path, prefixe_node) -> list:
-    """The (possibly empty) list of reasons to refuse BEFORE writing.
-
-    `prefixe_node` is the resolved Node prefix, or None; its own failure
-    reason is passed through `raison_node` in `main()`.
-    """
-    raisons = []
-    exigences = [
-        (racine_source / "plateforme" / "node_modules" / ".bin" / "tsx",
-         "`npm start` means `tsx src/index.ts` (plateforme/package.json): "
-         "run `npm install` in plateforme/ before packaging or "
-         "installing this repository"),
-        (racine_source / "client" / "dist",
-         "the platform itself serves the built page (PLATEFORME_PAGE): "
-         "run `npm run build` in client/ before packaging or "
-         "installing this repository — this directory is gitignored, a fresh clone "
-         "never carries it"),
-        (racine_source / "proto" / "ts" / "plateforme.ts",
-         "plateforme/src imports `../../../proto/ts/…` at run time: without "
-         "these sources, `npm start` fails with ERR_MODULE_NOT_FOUND"),
-    ]
-    for chemin, pourquoi in exigences:
-        if not chemin.exists():
-            raisons.append(f"{chemin} is absent — {pourquoi}")
-    if prefixe_node is None:
-        raisons.append("no Node runtime to drop (see the reason "
-                       "above)")
-    return raisons
 
 
 def main() -> int:
@@ -263,7 +209,7 @@ def main() -> int:
     # HERE, before a single byte of `desk.env` — hence before a secret — touches
     # the disk.
     prefixe_node, raison_node = racine_node_source(root)
-    raisons = raisons_de_pre_vol(RACINE, prefixe_node)
+    raisons = raisons_de_pre_vol(RACINE, prefixe_node) + raisons_relais(root)
     if raison_node:
         raisons = [r for r in raisons if not r.startswith("no Node runtime")]
         raisons.append(raison_node)

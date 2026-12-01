@@ -76,7 +76,7 @@ impl Session {
     /// with no effect on `Rtc` before the next round).
     ///
     /// **a1quater is an exception, and it must be stated precisely**:
-    /// `rtc.bwe().set_desired_bitrate` (body in `part`) DOES mutate an internal
+    /// `rtc.bwe().set_bitrate` (body in `part`) DOES mutate an internal
     /// field of `Rtc` — and reconfigures str0m's pacer
     /// (`configure_pacer`) if a bandwidth estimate already exists.
     /// But this call queues NO packet: the effect it schedules
@@ -242,7 +242,7 @@ impl Session {
         //           readable choice: it respects the arrival order rather than
         //           inverting it for no reason.
         //           Queues no packet — see this function's header doc
-        //           on what `set_desired_bitrate` really
+        //           on what `set_bitrate` really
         //           mutates — but sets a decision that branch
         //           a0ter will apply at the next round.
         //           `part_a_appliquer` CONSUMES: no re-emission, hence

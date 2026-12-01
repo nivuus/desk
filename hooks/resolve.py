@@ -36,6 +36,7 @@ from commun import (
     lire_hote,
     lire_proxy_confiance,
     read_stdin_context,
+    vb_audio_refusal,
 )
 
 RACINE = pathlib.Path(__file__).resolve().parents[1]
@@ -83,14 +84,14 @@ def valider_node():
 
 
 def deriver_adresses_turn():
-    """The two addresses of docker-compose.coturn.yml, derived from the interfaces.
+    """coturn's listen and relay addresses, derived from the interfaces.
 
-    🔴 `docker-compose.coturn.yml` requires TURN_LISTENING_IP **and**
-    TURN_RELAY_IP, both mandatory, otherwise coturn binds to ALL
+    🔴 `turnserver.conf` (hooks/installed_files.py) carries `listening-ip`
+    AND `relay-ip`, both mandatory, otherwise coturn binds to ALL
     interfaces (measured on 21 August 2026: 23 distinct addresses, including
     the public address). Both are derived from the same interface — that
-    of the default IPv4 route — because this deployment runs coturn in
-    `network_mode: host` on a machine with a single public interface:
+    of the default IPv4 route — because coturn runs on the host network of
+    a machine with a single public interface:
     the address we listen from and the one we relay from are the
     same physical address. If either cannot be established,
     REFUSE rather than invent a value.
@@ -156,35 +157,6 @@ def valider_auth_mode(answers: dict):
     return None
 
 
-def valider_vb_audio(answers: dict):
-    """Returns None on success, or the refusal sentence otherwise.
-
-    🔴 CORRECTION ROUND 1 on task 6 (29 August 2026): `hooks/vm.py::
-    poser_vb_audio(armee=True)` raises `NotImplementedError` for lack of a
-    VB-Audio payload supplied by this package (personal licence only) — but
-    that hook runs in `activate`, AFTER the administrator account
-    and the agent enrolment have already been attempted (`hooks/activate.py`).
-    An operator who ticks the wizard box ("Install VB-Audio in the
-    VM (microphone)") would therefore get an activation that fails on EVERY
-    run, forever: no account, no enrolled agent. The refusal
-    must come HERE, in `resolve`, before a single byte touches the disk —
-    exactly the doctrine of this hook (see the head docstring). The raise
-    in `poser_vb_audio` stays in place as well: defence in
-    depth, not a duplicate — if this refusal were ever bypassed, the
-    hook must still not claim to have installed anything.
-    """
-    if not answers.get("vb_audio"):
-        return None
-    return (
-        "vb_audio requested, but this package supplies no VB-Audio "
-        "payload: its licence is personal only, and no task "
-        "of this batch drops one into the tree that console builds. "
-        "Leave the option unticked — the microphone then reports itself "
-        "on the product side (mic: false in the ready message, the browser "
-        "button does not appear)."
-    )
-
-
 def charger_contexte():
     """Reads and validates `{"hw":…, "answers":…}` on stdin.
 
@@ -244,11 +216,12 @@ def resoudre(hw: dict, answers: dict) -> int:
     #      will exist" is therefore settled by the manifest; saying it again here by
     #      querying an invented key added nothing and broke everything.
     #
-    # 🔴 THE GATE IS NOT REMOVED, IT MOVES TO `activate` — the only
-    # phase where the VM can exist (after the reboot, on the installed
-    # system, with the network). See `hooks/activate.py`, the block
-    # "THE WINDOWS VM GATE LIVES HERE": the VM is tested there through a
-    # REAL WinRM EXCHANGE, never through a key that nobody produces.
+    # 🔴 NO PHASE OF DESK GATES ON THE VM ANY MORE. The gate first moved to
+    # `activate` (a real WinRM exchange); on 30 November 2026 it was removed
+    # from there too: the guest is hibernated most of its life, so it failed
+    # `nivuus update desk` almost every time. What desk needs inside the
+    # guest is DECLARED in `guest-requirements.json` and applied by console
+    # whenever the guest runs - see the head docstring of `hooks/activate.py`.
     #
     # 🔴 WHAT THIS HOOK CAN STILL READ IN `hw`: nothing that is not in
     # `detect_all()`. `tests/test_desk_contrat_hw.py` freezes this contract and
@@ -261,9 +234,9 @@ def resoudre(hw: dict, answers: dict) -> int:
         return 0
 
     # --- VB-Audio: no payload supplied, the refusal comes HERE ---------------
-    raison_vb_audio = valider_vb_audio(answers)
-    if raison_vb_audio:
-        refuser(raison_vb_audio)
+    refusal = vb_audio_refusal(answers)
+    if refusal:
+        refuser(refusal)
         return 0
 
     emettre({"event": "progress", "pct": 40, "msg": "Checking node"})

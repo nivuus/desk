@@ -11,7 +11,7 @@ serde_json = { workspace = true }
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-str0m = "0.21"
+str0m = "0.26"
 tokio-tungstenite = "0.24"
 futures-util = "0.3"
 opus = "0.3.1"
@@ -20,7 +20,7 @@ opus = "0.3.1"
 # the author explicitly closed. Version aligned on the one Cargo.lock
 # already locks as a transitive dependency of str0m: no duplicate in
 # the tree. Same precedent as `windows-core` below.
-is = "0.11"
+is = "0.12"
 # MESSAGE-INTEGRITY of the TURN requests.
 hmac = "0.12"
 sha1 = "0.10"
@@ -32,6 +32,13 @@ sha1 = "0.10"
 # (API `md5::compute`): the former shares the `Digest` trait with `sha1`
 # declared just above, hence a single API family in this module.
 md-5 = "0.11"
+# SHA-256 of the installer that is checked before it is run, and of the
+# catalogue and icon identities (`apps::sha256`). RustCrypto, the family of
+# `sha1` and `md-5` above, replacing a hand-written implementation once an
+# integrity check came to depend on it. 0.10 and not 0.11: it shares `digest`
+# 0.10 and `cpufeatures` 0.2 with `sha1`, so it adds no crate version to the
+# tree (0.11 would duplicate `cpufeatures`).
+sha2 = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 # Direct dependency required by the `#[windows::core::implement]` macro

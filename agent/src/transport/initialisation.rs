@@ -38,7 +38,7 @@ pub(super) fn construire_rtc(local_ip: IpAddr, plafond_bps: u32) -> Result<(UdpS
     let addr = socket.local_addr()?;
     tracing::info!(%addr, "socket UDP de l'agent");
 
-    // str0m 0.21 requires a cryptographic provider installed for the
+    // str0m (0.21 to 0.26) requires a cryptographic provider installed for the
     // process (checked in the crate's sources: the default Cargo feature
     // `aws-lc-rs` provides `from_feature_flags()`, and
     // `install_process_default(self)` is a consuming method on
@@ -47,7 +47,7 @@ pub(super) fn construire_rtc(local_ip: IpAddr, plafond_bps: u32) -> Result<(UdpS
     // process does not panic.
     str0m::crypto::from_feature_flags().install_process_default();
 
-    // `enable_opus(true)`: without this line, no Opus payload type
+    // `enable_opus(true, false)`: without this line, no Opus payload type
     // is ever offered in the SDP answer, whatever the peer
     // negotiates on its side — `select_negotiated_opus_pt` would then never
     // find anything, and audio would stay silent even with a source opened
@@ -57,11 +57,11 @@ pub(super) fn construire_rtc(local_ip: IpAddr, plafond_bps: u32) -> Result<(UdpS
     let mut rtc = Rtc::builder()
         .clear_codecs()
         .enable_h264(true)
-        .enable_opus(true)
+        .enable_opus(true, false)
         // Without this call, `Event::EgressBitrateEstimate` is NEVER emitted and
         // the whole feedback control stays silent. The initial estimate is
         // deliberately modest: the subsystem probes upwards towards
-        // `set_desired_bitrate` (set below), and starting too high would
+        // `set_bitrate` (set below), and starting too high would
         // saturate the link before the first correction.
         .enable_bwe(Some(Bitrate::bps(ESTIMATION_INITIALE_BPS as u64)))
         .set_stats_interval(Some(Duration::from_secs(1)))
@@ -92,8 +92,15 @@ pub(super) fn construire_rtc(local_ip: IpAddr, plafond_bps: u32) -> Result<(UdpS
         .build(Instant::now());
 
     // Target the probing seeks to reach: the configured ceiling.
+    //
+    // `minimum` is ZERO on purpose. Since str0m 0.25 (#1109) `set_bitrate`
+    // replaces `set_desired_bitrate`, and its `minimum` is a padding floor:
+    // the pacer pads up to `max(50 kbps, minimum)`, capped by the estimate
+    // (`pacer/control.rs`). ZERO keeps the 0.21 behaviour, where only the
+    // 50 kbps keep-alive padding ran with media active and the desired rate
+    // drove probing alone.
     rtc.bwe()
-        .set_desired_bitrate(Bitrate::bps(plafond_bps as u64));
+        .set_bitrate(Bitrate::ZERO, Bitrate::bps(plafond_bps as u64));
 
     // `add_local_candidate` does not return a `Result`: it returns
     // `Option<&Candidate>` (the previous candidate if it was already known).
