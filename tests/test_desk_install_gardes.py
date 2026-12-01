@@ -321,6 +321,26 @@ for label, payload, expected in [
             check(f"{name}: the refusal names {expected}", expected in stderr_text, True)
             check(f"{name}: nothing is written", list(root15.iterdir()), [])
 
+# --- Installation 16: COTURN ABSENT FROM THE ROOT IS A NAMED REFUSAL ---------
+# The native relay's daemon runs as `turnserver` and reads turnserver.conf
+# through that group, which only coturn's own package creates. Without it the
+# file would be written unreadable by its daemon: refused in the pre-flight,
+# before a secret is drawn, naming the package to install.
+with tempfile.TemporaryDirectory() as tmp16:
+    root16 = pathlib.Path(tmp16)
+    r16 = appeler(root16, facts=FACTS, relay_group=False)
+    check("installation 16 (no turnserver group): NON-ZERO exit code",
+          r16.returncode != 0, True)
+    check("installation 16: no Python traceback",
+          "Traceback" in (r16.stderr or ""), False)
+    check("installation 16: the refusal names the group and the package",
+          "'turnserver'" in r16.stderr and "apt-get install coturn" in r16.stderr,
+          True)
+    check("installation 16: desk.env is NOT created (no orphan secret)",
+          (root16 / "etc" / "nivuus" / "desk.env").exists(), False)
+    check("installation 16: nor is turnserver.conf",
+          (root16 / "etc" / "turnserver.conf").exists(), False)
+
 if failures:
     print(f"FAIL ({len(failures)})")
     for f in failures:

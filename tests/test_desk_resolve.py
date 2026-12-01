@@ -80,7 +80,7 @@ mesures = faits[0]["facts"] if faits else {}
 check("BOTH TURN addresses are derived",
       all(k in mesures for k in ("turn_ecoute", "turn_relais")), True)
 
-# 🔴 docker-compose.coturn.yml requires TURN_LISTENING_IP **and** TURN_RELAY_IP,
+# 🔴 turnserver.conf requires listening-ip **and** relay-ip (TURN_LISTENING_IP/RELAY_IP),
 # both mandatory: bounding the listen address alone would leave the relay allocations
 # on every interface — measured on 21 August 2026, 23 distinct addresses
 # including the public address.

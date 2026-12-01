@@ -27,7 +27,8 @@ from unittest import mock
 RACINE = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE / "hooks"))
 from env_file import add_env_variables  # noqa: E402
-from installed_files import write_env, write_turnserver_conf  # noqa: E402
+from installed_files import (  # noqa: E402
+    RelayGroupMissing, write_env, write_turnserver_conf)
 
 failures = []
 
@@ -42,10 +43,17 @@ def mode_of(path: pathlib.Path) -> int:
 
 
 def siblings(path: pathlib.Path) -> list:
-    return sorted(p.name for p in path.parent.iterdir())
+    """What else the writer left beside `path` (the fixture's `group` aside)."""
+    return sorted(p.name for p in path.parent.iterdir() if p.name != "group")
 
 
 def write_turn(path: pathlib.Path) -> None:
+    # coturn's postinst creates `turnserver`; the process's own gid stands in
+    # for it, so the writer can `fchown` without root.
+    path.parent.mkdir(parents=True, exist_ok=True)
+    group = path.parent / "group"
+    if not group.exists():
+        group.write_text(f"turnserver:x:{os.getgid()}:\n", encoding="utf-8")
     write_turnserver_conf(path, "203.0.113.10", "203.0.113.10", "s" * 64,
                           "192.168.3.2")
 
@@ -103,30 +111,46 @@ for name, writer in WRITERS.items():
         check(f"{name}: the new content ends with a newline",
               target.read_text(encoding="utf-8").endswith("\n"), True)
 
-# --- 4. A new file is created owner-only -------------------------------------
-for name in ("write_env", "write_turnserver_conf"):
-    with tempfile.TemporaryDirectory() as tmp:
-        target = pathlib.Path(tmp) / "sub" / "new.file"
-        WRITERS[name](target)
-        check(f"{name}: a new file is created 0600", oct(mode_of(target)),
-              oct(0o600))
+# --- 4. A new environment file is created owner-only ------------------------
+with tempfile.TemporaryDirectory() as tmp:
+    target = pathlib.Path(tmp) / "sub" / "new.file"
+    WRITERS["write_env"](target)
+    check("write_env: a new file is created 0600", oct(mode_of(target)),
+          oct(0o600))
 
-# --- 5. The TURN configuration keeps the daemon's group and group-read bit ---
-# The distribution's postinst sets root:turnserver 0640 on the file; the
-# process's own group stands in for `turnserver` here (no root required).
+# --- 5. The TURN configuration is always root:turnserver 0640 ----------------
+# What coturn's postinst registers (`dpkg-statoverride root turnserver 640`)
+# and what its daemon, running as `turnserver`, needs to read the file. It
+# used to keep 0600 whenever the previous file had no group-read bit, a file
+# the daemon could not read. Whatever came before, the result is the same.
 own_gid = os.getgid()
-for previous_mode, expected in ((0o640, 0o640), (0o644, 0o640), (0o600, 0o600),
-                                (0o604, 0o600)):
+for previous_mode in (None, 0o640, 0o644, 0o600, 0o604):
     with tempfile.TemporaryDirectory() as tmp:
         target = pathlib.Path(tmp) / "turnserver.conf"
-        target.write_text("# packaged default\n", encoding="utf-8")
-        os.chown(target, -1, own_gid)
-        os.chmod(target, previous_mode)
+        if previous_mode is not None:
+            target.write_text("# packaged default\n", encoding="utf-8")
+            os.chmod(target, previous_mode)
         write_turn(target)
-        check(f"turnserver.conf previously {oct(previous_mode)}: final mode",
-              oct(mode_of(target)), oct(expected))
-        check(f"turnserver.conf previously {oct(previous_mode)}: group kept",
-              target.stat().st_gid, own_gid)
+        what = "new" if previous_mode is None else f"previously {oct(previous_mode)}"
+        check(f"turnserver.conf {what}: final mode", oct(mode_of(target)),
+              oct(0o640))
+        check(f"turnserver.conf {what}: relay group", target.stat().st_gid,
+              own_gid)
+
+# --- 5b. No relay group on the root: refused, nothing written ----------------
+with tempfile.TemporaryDirectory() as tmp:
+    target = pathlib.Path(tmp) / "turnserver.conf"
+    (pathlib.Path(tmp) / "group").write_text("root:x:0:\n", encoding="utf-8")
+    try:
+        write_turnserver_conf(target, "203.0.113.10", "203.0.113.10", "s" * 64,
+                              "192.168.3.2")
+        raised = None
+    except RelayGroupMissing as exc:
+        raised = str(exc)
+    check("no turnserver group: RelayGroupMissing names the group",
+          raised is not None and "'turnserver'" in raised, True)
+    check("no turnserver group: nothing written", target.exists(), False)
+    check("no turnserver group: no temporary file left", siblings(target), [])
 
 # --- 6. The environment file never keeps a group-read bit --------------------
 with tempfile.TemporaryDirectory() as tmp:

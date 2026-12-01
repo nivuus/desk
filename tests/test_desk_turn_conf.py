@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Tests of the peer restrictions of the TURN relay configuration.
 
-The generated `turnserver.conf` (install hook) and `docker-compose.coturn.yml`
-must deny every non-public destination and allow back only the controlled
+The generated `turnserver.conf` (install hook) must deny every non-public destination and allow back only the controlled
 machine's address. The verdicts below are computed by a MODEL of how coturn
 4.6.1 applies those directives (`src/server/ns_turn_server.c::good_peer_addr`,
 `src/client/ns_turn_ioaddr.c`), including its byte-wise IPv6 comparison and
 its "all-zero lower bound means any" rule — so a range coturn would
 evaluate differently from its prefix is caught here, not on a running relay.
 
-No coturn is installed or started: everything is computed on the text.
+No coturn is installed or started: everything is computed on the text. The
+real coturn 4.6.1 runs this file in scripts/prove-native-coturn.sh (Docker).
 The install hook runs under a `tempfile.TemporaryDirectory()` root.
 
 Run: python3 tests/test_desk_turn_conf.py
@@ -17,7 +17,6 @@ Run: python3 tests/test_desk_turn_conf.py
 import ipaddress
 import os
 import pathlib
-import re
 import sys
 import tempfile
 
@@ -27,7 +26,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from commun import ADRESSE_VM_DEFAUT, read_vm_address  # noqa: E402
 from installed_files import write_turnserver_conf  # noqa: E402
 from turn_peers import DENIED_PEER_NETWORKS, coturn_range  # noqa: E402
-from desk_install_fixtures import FACTS, appeler  # noqa: E402
+from desk_install_fixtures import FACTS, appeler, poser_groupe_relais  # noqa: E402
 
 failures = []
 
@@ -109,7 +108,8 @@ PUBLIC_SAMPLES = ("8.8.8.8", "1.1.1.1", "93.184.216.34", "172.32.0.1",
 
 # --- 1. The generated turnserver.conf ----------------------------------------
 with tempfile.TemporaryDirectory() as tmp:
-    path = pathlib.Path(tmp) / "turnserver.conf"
+    path = pathlib.Path(tmp) / "etc" / "turnserver.conf"
+    poser_groupe_relais(tmp)
     write_turnserver_conf(path, "203.0.113.10", "203.0.113.11", "s" * 64,
                           "192.168.3.2")
     lines = directives_of(path.read_text(encoding="utf-8"))
@@ -176,24 +176,16 @@ for guest_ip, expected in ((None, ADRESSE_VM_DEFAUT), ("10.20.30.40", "10.20.30.
         check(f"install with GUEST_IP={guest_ip}: exit code", r.returncode, 0)
         conf = root / "etc" / "turnserver.conf"
         lines = directives_of(conf.read_text(encoding="utf-8")) if conf.is_file() else []
+        # root:turnserver 0640, the override coturn's postinst registers: the
+        # daemon runs as `turnserver`. The group is the TARGET root's
+        # (`poser_groupe_relais` gives it the process's own gid).
+        if conf.is_file():
+            check(f"install with GUEST_IP={guest_ip}: owner group and mode",
+                  (conf.stat().st_gid, oct(conf.stat().st_mode & 0o777)),
+                  (os.getgid(), oct(0o640)))
         check(f"install with GUEST_IP={guest_ip}: allowed peer",
               [l for l in lines if l.startswith("allowed-peer-ip")],
               [f"allowed-peer-ip={expected}"])
-
-# --- 4. docker-compose.coturn.yml carries the same restrictions --------------
-compose = (RACINE / "docker-compose.coturn.yml").read_text(encoding="utf-8")
-options = re.findall(r"^\s*- --([a-z-]+)(?:=(.*\S))?\s*$", compose, re.MULTILINE)
-denied_compose = [v for key, v in options if key == "denied-peer-ip"]
-check("compose: the same denied ranges, in the same order",
-      denied_compose,
-      [coturn_range(r) for r in DENIED_PEER_NETWORKS]
-      + ["${TURN_LISTENING_IP}", "${TURN_RELAY_IP}"])
-allowed_compose = [v for key, v in options if key == "allowed-peer-ip"]
-check("compose: one allowed peer, mandatory, from GUEST_IP",
-      len(allowed_compose) == 1 and allowed_compose[0].startswith("${GUEST_IP:?"),
-      True)
-for flag in ("no-multicast-peers", "no-tcp-relay"):
-    check(f"compose: {flag} is set", (flag, "") in options, True)
 
 if failures:
     print(f"FAILED ({len(failures)})")

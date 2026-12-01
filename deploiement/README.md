@@ -426,7 +426,8 @@ des chemins propres à une machine, à l'image de ce que
 ### TURNS — et donc les réseaux restrictifs
 
 Le relais TURN est **en clair sur 3478**, et il n'y a pas de TURNS. Trois
-raisons, dans `docker-compose.coturn.yml` : 443 est occupé par un tiers sur la
+raisons, consignées dans l'ancien `docker-compose.coturn.yml` (retiré le
+1ᵉʳ décembre 2026 au profit du paquet Debian `coturn`) : 443 est occupé par un tiers sur la
 machine de mesure ; sur une adresse unique, TURNS/443 et le proxy HTTPS/443 se
 disputent le même port, ce qui exigerait une seconde adresse ou un multiplexage
 ALPN jamais éprouvé ici ; et TURNS sur 5349 demanderait un certificat pour un
@@ -471,7 +472,8 @@ sauvegarde**, et `down -v` le détruit. `down` sans `-v` le conserve.
 🔴 **`docker compose … config` imprime les secrets en clair.** Deux fois plutôt
 qu'une :
 
-- sur `docker-compose.coturn.yml`, il rend `--static-auth-secret=<valeur>` ;
+- sur l'ancien `docker-compose.coturn.yml` (retiré), il rendait
+  `--static-auth-secret=<valeur>` ;
 - sur le profil `deploiement`, il **recopie le contenu des `env_file`** dans le
   bloc `environment:` — `PLATEFORME_SECRET_JETON` et le mot de passe de
   `PLATEFORME_BASE_URL` compris.
@@ -480,8 +482,8 @@ qu'une :
 Filtrer par **liste blanche** de lignes, jamais par liste noire, puis prouver
 l'absence du secret par un `grep -c -F -f` qui rend un **compte**.
 
-⚠️ **`${VAR:?}` engage toutes les sous-commandes.** Sur
-`docker-compose.coturn.yml`, `logs`, `ps` et `down` exigent eux aussi
+⚠️ **`${VAR:?}` engage toutes les sous-commandes.** Sur l'ancien
+`docker-compose.coturn.yml` (retiré), `logs`, `ps` et `down` exigeaient eux aussi
 `TURN_LISTENING_IP` et `TURN_RELAY_IP`. Un `logs` lancé sans elles rend le
 message d'interpolation **à la place du journal** — et un compteur de lignes
 tombe alors à zéro, indiscernable d'un coturn qui n'aurait rien ouvert.

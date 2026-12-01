@@ -132,7 +132,7 @@ from administration import assign_vm_to_user, create_admin_account, enroler_agen
 from agent_payload import publish_agent
 from commun import read_stdin_context, read_vm_address, vb_audio_refusal
 from env_file import ACTIVATE_KEYS, add_env_variables, read_env_file
-from service_start import bring_up
+from service_start import bring_up, bring_up_relay
 
 # --- What task 4 set up, and what this hook arms or completes -----------
 UNITE = "desk-plateforme.service"
@@ -316,12 +316,9 @@ def main() -> int:
     # PARTIAL recovery outside the scope of this task, see the
     # report, § Reservations.
     if all(env_deja_pose.get(cle) for cle in ACTIVATE_KEYS):
-        emettre({"event": "progress", "pct": 100,
-                 "msg": f"desk: {service_state}; already activated (AGENT_VM/"
-                        "AGENT_SECRET already present in desk.env), account and "
-                        "enrolment skipped"})
-        emettre({"event": "done"})
-        return 0
+        return finish(root, f"desk: {service_state}; already activated (AGENT_VM/"
+                            "AGENT_SECRET already present in desk.env), account "
+                            "and enrolment skipped")
 
     email = str(answers.get("admin_email") or "")
     mot_de_passe = str(answers.get("admin_password") or "")
@@ -414,9 +411,26 @@ def main() -> int:
         print(f"desk activate: VM assignment refused: {raison}", file=sys.stderr)
         return 1
 
-    emettre({"event": "progress", "pct": 100,
-             "msg": f"desk: {service_state}; account created, agent enrolled, "
-                    "VM assigned"})
+    return finish(root, f"desk: {service_state}; account created, agent "
+                        "enrolled, VM assigned")
+
+
+def finish(root: pathlib.Path, summary: str) -> int:
+    """Restarts the TURN relay LAST, then reports. 0, or 1 if the relay failed.
+
+    Last on purpose: the relay only adds paths beyond the LAN, so a relay that
+    cannot start (no route, an address the machine lost) must not stop the
+    agent publication, the account or the enrolment that LAN sessions need.
+    It still fails the activation, loudly, naming the unit. Only on the real
+    machine, like the platform's restart (see the top docstring).
+    """
+    if str(root) == "/":
+        ok, relay_state = bring_up_relay()
+        if not ok:
+            print(f"desk activate: {summary}; but {relay_state}", file=sys.stderr)
+            return 1
+        summary = f"{summary}; {relay_state}"
+    emettre({"event": "progress", "pct": 100, "msg": summary})
     emettre({"event": "done"})
     return 0
 

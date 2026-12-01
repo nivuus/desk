@@ -49,9 +49,14 @@ démarre donc pas — et il dit pourquoi.
 | `PLATEFORME_PAGE` | **Correction, 22 août 2026 — la plateforme SERT DÉSORMAIS LA PAGE BÂTIE**, ce qu'elle ne faisait pas avant ce lot (`plateforme/src/http/page/`). **FACULTATIVE, et AUCUN DÉFAUT** — à la différence de `PLATEFORME_ICONES` et `PLATEFORME_TELEVERSEMENTS` juste au-dessus. 🔴 **ABSENTE OU VIDE ⇒ AUCUN SERVANT, et `GET /` rend le `404 introuvable` D'HIER À L'OCTET PRÈS** : c'est ce qui rend l'ajout strictement additif. ⚠️ **UN DÉFAUT SERAIT UN DÉFAUT DE SÉCURITÉ, PAS UNE COMMODITÉ** : dans le montage nginx (docker-compose, mode `motdepasse`), la plateforme ne doit RIEN servir — nginx sert déjà `client/dist` — et un défaut la ferait publier ce que son répertoire courant contient. Valuée vers la racine `client/dist` **bâtie** (`npm run build`). Lue dans `plateforme/src/config.ts`, servie par `plateforme/src/http/page/routes-page.ts` (garde contre les liens symboliques par `realpath`, voir son commentaire). 🔴 **LE DÉMARRAGE L'ANNONCE, DEPUIS LE 22 AOÛT 2026 — et il ne le faisait pas quand ce lot a été livré** : `page servie racine=<chemin RÉSOLU> lisible=oui`, ou `racine=aucune` quand elle n'est pas posée, ou un **`console.error`** portant `lisible=non` quand elle l'est et que le disque refuse. **Sans cette ligne, une racine inexistante rendait `404` sur toute page, STRICTEMENT indiscernable de la variable absente.** `plateforme/src/http/annonces.ts` |
 
 **Le relais TURN** lit `TURN_URL` et `TURN_SECRET` (sans `TURN_URL`, il n'annonce
-aucun relais **et le journalise**), et `docker-compose.coturn.yml` exige
-`TURN_LISTENING_IP` **et** `TURN_RELAY_IP`, **tous deux obligatoires** — borner
-la seule écoute laisserait les allocations de relais sur toutes les interfaces.
+aucun relais **et le journalise**). Le relais lui-même est le paquet Debian
+`coturn` (déclaré `apt: [coturn]`), configuré par `/etc/turnserver.conf` que pose
+le hook install (`hooks/installed_files.py`) : `listening-ip` **et** `relay-ip`
+y sont tous deux écrits — borner la seule écoute laisserait les allocations de
+relais sur toutes les interfaces. ⚠️ Ces deux adresses sont celles de la route
+par défaut **au moment du hook** : rien ne les rafraîchit si le DHCP du WAN
+change l'adresse (voir `docs/claude/guest-prerequisites.md`).
+`docker-compose.coturn.yml` est **retiré** (1ᵉʳ décembre 2026).
 
 🔴 **Vérifier l'environnement du processus QUI ÉCOUTE, jamais de celui qu'on
 croit avoir lancé** — un signaling a tourné 36 h sans ses variables TURN, sans
