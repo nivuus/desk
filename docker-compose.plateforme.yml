@@ -2,7 +2,7 @@
 # PROFIL — sa configuration de DÉPLOIEMENT.
 #
 # Fichier séparé du `docker-compose.yml` principal, et versionné, pour la même
-# raison que `docker-compose.coturn.yml` : ce dernier n'est pas versionné, il
+# raison que l'ancien `docker-compose.yml` legacy : ce dernier n'est pas versionné, il
 # porte les mots de passe Windows du Guacamole legacy en clair (voir
 # `.gitignore`). Ici, aucun secret n'apparaît.
 #
@@ -40,8 +40,8 @@
 # **aucun littéral de secret** : les valeurs sensibles vivent dans deux fichiers
 # `env_file` NON VERSIONNÉS, dont `deploiement/README.md` donne les gabarits.
 #
-# 🔴 POURQUOI `env_file` ET NON `${VAR:?message}`, ALORS QUE `docker-compose.
-# coturn.yml` EMPLOIE LE SECOND — LA RAISON EST MESURÉE, PAS ESTHÉTIQUE.
+# 🔴 POURQUOI `env_file` ET NON `${VAR:?message}`, ALORS QUE L'ANCIEN `docker-
+# compose.coturn.yml` (RETIRÉ) EMPLOYAIT LE SECOND — LA RAISON EST MESURÉE, PAS ESTHÉTIQUE.
 # **Docker compose interpole le fichier ENTIER, profils non demandés compris.**
 # Un `${VAR:?}` posé dans un service `deploiement` fait donc échouer
 # `docker compose -f docker-compose.plateforme.yml up -d` — la commande de la
@@ -60,7 +60,7 @@
 # BLOC `environment:` QU'IL IMPRIME**. Vérifié le 21 août 2026 sur des valeurs
 # de fixture : `PLATEFORME_SECRET_JETON` et le mot de passe de
 # `PLATEFORME_BASE_URL` apparaissent en clair sur la sortie standard. C'est
-# exactement le piège que `docker-compose.coturn.yml` documente pour
+# exactement le piège que l'ancien `docker-compose.coturn.yml` documentait pour
 # `--static-auth-secret`, sous une autre forme.
 #
 # **La sortie de `config` AVEC le profil ne se verse donc JAMAIS telle quelle.**

@@ -130,6 +130,8 @@ from packages.discovery import discover                        # noqa: E402
 from packages.facts import merge_into_hw, shadowed_facts       # noqa: E402
 from packages.manifest import load_manifest                    # noqa: E402
 from packages.wizard import load_questions, validate_answers   # noqa: E402
+sys.path.insert(0, str(RACINE_DEPOT / "tests"))
+from desk_install_fixtures import poser_groupe_relais            # noqa: E402
 
 failures = []
 
@@ -305,6 +307,11 @@ check_vrai("the hook spoke the progress protocol",
 # `apply_packages` does (`run_install(manifest, hw, answers, target, emit)`), and
 # it is reproduced as is. The hook therefore DERIVES what it needs itself.
 
+# The engine installs the manifest's `apt:` (coturn) in the target BEFORE
+# any install hook (`steps/packages.py::_install_declared_apt`); coturn's
+# postinst creates the `turnserver` group the hook requires. This suite does
+# not run apt: it lays that group, as the package would.
+poser_groupe_relais(cible)
 emetteur_install = Collecteur()
 runner.run_install(manifeste, hw, answers, str(cible), emetteur_install)
 
