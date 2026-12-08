@@ -48,7 +48,7 @@ sha2 = "0.11"
 # is declared as a dependency. Version aligned on the one Cargo.lock
 # already locks as a transitive dependency of `windows`.
 windows-core = "0.62"
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Devices_DeviceAndDriverInstallation",
     # `QueryDisplayConfig` / `DisplayConfigGetDeviceInfo`: the only
     # EXPOSED correspondence between the target identifier the virtual display
